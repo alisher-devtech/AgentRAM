@@ -1,3 +1,4 @@
+import argparse
 import gc
 import json
 import os
@@ -94,23 +95,32 @@ def save_line_plot(x_vals, y_series, title, xlabel, ylabel, out_path):
     plt.close()
 
 
-def run_all():
-    os.makedirs(os.path.join("benchmark", "plots"), exist_ok=True)
-    data = np.load(os.path.join("data", "embeddings.npz"))
+def run_all(dim_key=32, base_dir="."):
+    plots_dir = os.path.join(base_dir, "benchmark", "plots")
+    results_path = os.path.join(base_dir, "benchmark", "results.json")
+    os.makedirs(plots_dir, exist_ok=True)
+    data = np.load(os.path.join(base_dir, "data", "embeddings.npz"))
     k = 5
     mem_full = data["mem_384"]
     qry_full = data["qry_384"]
     total_n = mem_full.shape[0]
-    max_dim = mem_full.shape[1]
     num_queries = min(33, qry_full.shape[0])
     lsh_tables = 12
     lsh_bits = 6 if total_n < 1000 else 8
 
+    # Normalize requested dimension key to one stored in embeddings.npz
+    valid_keys = [8, 32, 64, 128, 384]
+    if dim_key not in valid_keys:
+        dim_key = min(valid_keys, key=lambda dk: abs(int(data[f"mem_{dk}"].shape[1]) - dim_key))
+    mem_n = data[f"mem_{dim_key}"]
+    qry_n = data[f"qry_{dim_key}"][:num_queries]
+    scaling_n_dim = int(mem_n.shape[1])
+
     # Warm up NumPy / RNG / index classes so first tracemalloc reading is clean
     warm_n = min(20, total_n)
     warm_ids = list(range(warm_n))
-    warm_vecs = data["mem_32"][:warm_n]
-    warm_q = data["qry_32"][0]
+    warm_vecs = mem_n[:warm_n]
+    warm_q = qry_n[0]
     for warm_idx in [
         BruteForceIndex(),
         KDTreeIndex(),
@@ -122,8 +132,6 @@ def run_all():
 
     base_ns = [50, 100, 150, 200, 250, 290] if total_n <= 500 else [200, 500, 1000, 2000, 3500, 5000]
     n_values = sorted({min(n, total_n) for n in base_ns if n <= total_n} | {total_n})
-    mem_32 = data["mem_32"]
-    qry_32 = data["qry_32"][:num_queries]
 
     scaling_n = {
         "n_values": n_values,
@@ -133,21 +141,21 @@ def run_all():
     }
 
     for n in n_values:
-        print(f"Benchmarking N={n} (32D)...")
+        print(f"Benchmarking N={n} ({scaling_n_dim}D)...")
         ids = list(range(n))
-        vecs = mem_32[:n]
+        vecs = mem_n[:n]
 
         bf = BruteForceIndex()
         _, bf_mem = measure_build_and_memory(bf, ids, vecs)
-        bf_time, _, gt = measure_queries(bf, qry_32, k)
+        bf_time, _, gt = measure_queries(bf, qry_n, k)
 
         kd = KDTreeIndex()
         _, kd_mem = measure_build_and_memory(kd, ids, vecs)
-        kd_time, kd_rec, _ = measure_queries(kd, qry_32, k, gt)
+        kd_time, kd_rec, _ = measure_queries(kd, qry_n, k, gt)
 
         lsh = LSHIndex(num_tables=lsh_tables, num_bits=lsh_bits, seed=42)
         _, lsh_mem = measure_build_and_memory(lsh, ids, vecs)
-        lsh_time, lsh_rec, _ = measure_queries(lsh, qry_32, k, gt)
+        lsh_time, lsh_rec, _ = measure_queries(lsh, qry_n, k, gt)
 
         scaling_n["time_ms"]["Brute Force"].append(round(bf_time, 4))
         scaling_n["time_ms"]["KD-Tree"].append(round(kd_time, 4))
@@ -210,37 +218,39 @@ def run_all():
             "num_queries": num_queries,
             "lsh_num_tables": lsh_tables,
             "lsh_num_bits": lsh_bits,
+            "scaling_n_dim": scaling_n_dim,
+            "scaling_n_dim_key": dim_key,
             "n_dim_test": n_dim_test,
         },
         "scaling_n": scaling_n,
         "scaling_dim": scaling_dim,
     }
-    with open(os.path.join("benchmark", "results.json"), "w", encoding="utf-8") as f:
+    with open(results_path, "w", encoding="utf-8") as f:
         json.dump(results, f, indent=2)
 
     save_line_plot(
         n_values,
         scaling_n["time_ms"],
-        "Query Time vs Number of Memories (UET Lahore, 32D)",
+        f"Query Time vs Number of Memories (UET Lahore, {scaling_n_dim}D)",
         "Number of Memories (N)",
         "Avg Query Time (ms)",
-        os.path.join("benchmark", "plots", "time_vs_n.png"),
+        os.path.join(plots_dir, "time_vs_n.png"),
     )
     save_line_plot(
         n_values,
         scaling_n["recall"],
-        "Recall@5 vs Number of Memories (UET Lahore, 32D)",
+        f"Recall@5 vs Number of Memories (UET Lahore, {scaling_n_dim}D)",
         "Number of Memories (N)",
         "Recall@5",
-        os.path.join("benchmark", "plots", "recall_vs_n.png"),
+        os.path.join(plots_dir, "recall_vs_n.png"),
     )
     save_line_plot(
         n_values,
         scaling_n["memory_kb"],
-        "Index Memory Usage vs Number of Memories (UET Lahore, 32D)",
+        f"Index Memory Usage vs Number of Memories (UET Lahore, {scaling_n_dim}D)",
         "Number of Memories (N)",
         "Memory (KB)",
-        os.path.join("benchmark", "plots", "memory_vs_n.png"),
+        os.path.join(plots_dir, "memory_vs_n.png"),
     )
     save_line_plot(
         dim_values,
@@ -248,7 +258,7 @@ def run_all():
         f"Query Time vs Vector Dimensions (UET Lahore, N={n_dim_test})",
         "Dimensions (D)",
         "Avg Query Time (ms)",
-        os.path.join("benchmark", "plots", "time_vs_dim.png"),
+        os.path.join(plots_dir, "time_vs_dim.png"),
     )
     save_line_plot(
         dim_values,
@@ -256,10 +266,19 @@ def run_all():
         f"Recall@5 vs Vector Dimensions (UET Lahore, N={n_dim_test})",
         "Dimensions (D)",
         "Recall@5",
-        os.path.join("benchmark", "plots", "recall_vs_dim.png"),
+        os.path.join(plots_dir, "recall_vs_dim.png"),
     )
     print("Benchmarks complete and plots saved!")
+    return results
 
 
 if __name__ == "__main__":
-    run_all()
+    parser = argparse.ArgumentParser(description="Run AgentRAM scaling benchmarks.")
+    parser.add_argument(
+        "--dim",
+        type=int,
+        default=32,
+        help="Dimension used for scaling-N plots (8, 32, 64, 128, 289/384).",
+    )
+    args = parser.parse_args()
+    run_all(dim_key=args.dim)

@@ -923,20 +923,50 @@ with body_right:
                 unsafe_allow_html=True,
             )
 
-    # ═════════════════════════ TAB 5: BENCHMARKS (SS5 — compact grid, existing plots untouched) ═════════════════════════
+    # ═════════════════════════ TAB 5: BENCHMARKS (SS5 — compact grid + live dimension selector) ═════════════════════════
     elif active_tab == "benchmarks":
         plots_dir = os.path.join(ROOT_DIR, "benchmark", "plots")
-        if not bench:
-            st.warning("Run `benchmark/run_benchmarks.py` first to generate results and plots.")
-        else:
+        cur_bench_key = bench.get("config", {}).get("scaling_n_dim_key", 32) if bench else 32
+        cur_bench_dim = bench.get("config", {}).get("scaling_n_dim", 32) if bench else 32
+
+        bl_col, bd_col, br_col = st.columns([2.6, 1.35, 1.25], gap="small")
+        with bl_col:
             st.markdown(
-                '<div class="bench-legend">'
-                '<span class="bl-item"><span class="bl-sw" style="background:#2563EB;"></span>Brute Force</span>'
-                '<span class="bl-item"><span class="bl-sw" style="background:#16A34A;"></span>KD-Tree</span>'
-                '<span class="bl-item"><span class="bl-sw" style="background:#EA580C;"></span>LSH</span>'
-                '</div>',
+                f'<div class="bench-legend" style="margin-top:8px;">'
+                f'<span class="bl-item"><span class="bl-sw" style="background:#2563EB;"></span>Brute Force</span>'
+                f'<span class="bl-item"><span class="bl-sw" style="background:#16A34A;"></span>KD-Tree</span>'
+                f'<span class="bl-item"><span class="bl-sw" style="background:#EA580C;"></span>LSH</span>'
+                f'<span class="ar-pill ar-pill-muted">Scaling-N: {cur_bench_dim}D</span>'
+                f'</div>',
                 unsafe_allow_html=True,
             )
+        with bd_col:
+            bench_dim_keys = [8, 32, 64, 128, 384]
+            default_bi = bench_dim_keys.index(cur_bench_key) if cur_bench_key in bench_dim_keys else 1
+            chosen_bench_dim = st.selectbox(
+                "Benchmark dimension",
+                bench_dim_keys,
+                index=default_bi,
+                key="bench_dim_select",
+                format_func=lambda d: f"{min(d, actual_max_dim)}D (max)" if d == 384 else f"{min(d, actual_max_dim)}D",
+                label_visibility="collapsed",
+            )
+        with br_col:
+            run_bench_btn = st.button("Run live benchmark", key="run_live_bench_btn", type="primary", width="stretch")
+
+        if run_bench_btn:
+            from benchmark.run_benchmarks import run_all as run_benchmarks_all
+            with st.spinner(f"Running benchmarks at {min(chosen_bench_dim, actual_max_dim)}D..."):
+                new_res = run_benchmarks_all(dim_key=chosen_bench_dim, base_dir=ROOT_DIR)
+            st.session_state["flash_msg"] = (
+                "ok",
+                f"Benchmarks updated at {new_res['config']['scaling_n_dim']}D",
+            )
+            st.rerun()
+
+        if not bench:
+            st.warning("Click **Run live benchmark** or run `benchmark/run_benchmarks.py` first.")
+        else:
 
             # Compact 3x2 grid using the exact existing benchmark PNGs unchanged
             row1 = st.columns(3, gap="small")
