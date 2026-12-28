@@ -22,99 +22,76 @@
     --imp-high: #0B7A6A;
 }
 
-/* Global canvas & frame */
+/* Global canvas & full-width frame */
 .stApp {
     background: var(--bg) !important;
     color: var(--text) !important;
 }
 .block-container,
 div[data-testid="stMainBlockContainer"] {
-    padding-top: 0.9rem !important;
-    padding-bottom: 2rem !important;
-    padding-left: 1.4rem !important;
-    padding-right: 1.4rem !important;
-    max-width: 1320px !important;
+    padding-top: 0.75rem !important;
+    padding-bottom: 1.8rem !important;
+    padding-left: 1.15rem !important;
+    padding-right: 1.15rem !important;
+    max-width: 100% !important;
 }
 
-/* Transparent header while keeping sidebar expand button visible */
-header[data-testid="stHeader"] {
-    background: transparent !important;
-    pointer-events: none !important;
-}
-header[data-testid="stHeader"] button,
-div[data-testid="stSidebarCollapsedControl"],
-div[data-testid="collapsedControl"],
-button[data-testid="stExpandSidebarButton"] {
-    pointer-events: auto !important;
-    visibility: visible !important;
-    opacity: 1 !important;
-}
-button[data-testid="stExpandSidebarButton"] {
-    background: var(--card) !important;
-    border: 1px solid var(--border) !important;
-    border-radius: 10px !important;
-    color: var(--teal) !important;
-}
+/* Hide Streamlit chrome cleanly (no sidebar needed — settings sit under Ask pill) */
+header[data-testid="stHeader"],
 div[data-testid="stDecoration"],
 .stDeployButton,
 div[data-testid="stAppDeployButton"],
 div[data-testid="stMainMenu"],
-div[data-testid="stStatusWidget"] {
+div[data-testid="stStatusWidget"],
+section[data-testid="stSidebar"] {
     display: none !important;
 }
 
-/* Sidebar — single crisp white card look */
-section[data-testid="stSidebar"] {
-    background: var(--card) !important;
-    border-right: 1px solid var(--border) !important;
-}
-section[data-testid="stSidebar"] > div:first-child,
-section[data-testid="stSidebar"] [data-testid="stSidebarContent"] {
-    padding-top: 0.85rem !important;
-    padding-left: 0.95rem !important;
-    padding-right: 0.95rem !important;
-}
-.sb-brand {
+/* Left settings panel header/value rows (SS5 style) */
+.sl-head {
     display: flex;
     align-items: center;
-    gap: 10px;
-    padding-bottom: 10px;
-    margin-bottom: 10px;
-    border-bottom: 1px solid var(--hairline);
-}
-.sb-logo {
-    width: 30px;
-    height: 30px;
-    border-radius: 7px;
-    background: var(--teal);
-    color: #FFFFFF;
-    font-weight: 800;
-    font-size: 14px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    flex-shrink: 0;
-}
-.sb-name {
-    font-size: 14.5px;
-    font-weight: 800;
-    color: var(--text);
-    line-height: 1.1;
-}
-.sb-sub {
-    font-size: 10.5px;
+    justify-content: space-between;
+    font-size: 12px;
     color: var(--muted);
+    font-weight: 600;
+    margin: 6px 0 -8px 0;
+}
+.sl-head b {
+    color: var(--text);
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+}
+.st-key-left_settings_card div[data-testid="stSlider"] {
+    padding-top: 0 !important;
+    padding-bottom: 2px !important;
+}
+.st-key-left_settings_card div[data-testid="stSliderThumbValue"],
+.st-key-left_settings_card div[data-testid="stSliderTickBar"] {
+    display: none !important;
+}
+.st-key-left_settings_card div[data-testid="stTextInput"] label p {
+    font-size: 12px !important;
+    color: var(--muted) !important;
+    font-weight: 600 !important;
+}
+.st-key-left_settings_card div[data-testid="stCheckbox"] label p {
+    font-size: 12px !important;
+    color: var(--text) !important;
+    font-weight: 600 !important;
 }
 .sb-divider {
     height: 1px;
     background: var(--hairline);
-    margin: 8px 0 10px 0;
+    margin: 6px 0 8px 0;
 }
 .st-key-sb_reset_btn button {
     border-color: #DFC3BA !important;
     color: var(--reset-red) !important;
     background: var(--card) !important;
     font-weight: 700 !important;
+    font-size: 12.5px !important;
+    border-radius: 8px !important;
 }
 .st-key-sb_reset_btn button:hover {
     background: #FDF1EE !important;
@@ -213,16 +190,22 @@ section[data-testid="stSidebar"] [data-testid="stSidebarContent"] {
     color: var(--amber-text);
 }
 
-/* 5 equal-width navigation pills via .st-key-<key> */
+/* 5 equal-width FULL-ROUND navigation pills (SS3) */
 .st-key-nav_ask button,
 .st-key-nav_compare button,
 .st-key-nav_memory button,
 .st-key-nav_history button,
-.st-key-nav_benchmarks button {
+.st-key-nav_benchmarks button,
+.st-key-nav_ask > div > button,
+.st-key-nav_compare > div > button,
+.st-key-nav_memory > div > button,
+.st-key-nav_history > div > button,
+.st-key-nav_benchmarks > div > button,
+div[class*="st-key-nav_"] button {
     width: 100% !important;
-    border-radius: 999px !important;
+    border-radius: 9999px !important;
     border: 1.5px solid var(--teal) !important;
-    padding: 0.42rem 0.6rem !important;
+    padding: 0.44rem 0.7rem !important;
     font-size: 12.5px !important;
     font-weight: 700 !important;
     box-shadow: none !important;
@@ -253,14 +236,17 @@ section[data-testid="stSidebar"] [data-testid="stSidebarContent"] {
     box-shadow: 0 0 0 3px rgba(11, 122, 106, 0.20) !important;
 }
 
-/* 3 sleek index selector pills under Ask bar */
+/* 3 sleek FULL-ROUND index selector pills under Ask bar */
+div.stButton.st-key-idx_sel_bf > button,
+div.stButton.st-key-idx_sel_kd > button,
+div.stButton.st-key-idx_sel_lsh > button,
 .st-key-idx_sel_bf button,
 .st-key-idx_sel_kd button,
 .st-key-idx_sel_lsh button {
     width: 100% !important;
-    border-radius: 999px !important;
-    border: 1px solid var(--border) !important;
-    padding: 0.36rem 0.6rem !important;
+    border-radius: 9999px !important;
+    border: 1.5px solid var(--border) !important;
+    padding: 0.36rem 0.7rem !important;
     font-size: 12.5px !important;
     font-weight: 700 !important;
     box-shadow: none !important;
@@ -296,9 +282,9 @@ div[data-testid="stMain"] div[data-testid="stVerticalBlockBorderWrapper"] {
     box-shadow: none !important;
 }
 
-/* Standard buttons & inputs */
+/* Standard buttons (exclude nav pills, index pills, and FAQ chips) */
 div.stButton > button {
-    border-radius: 8px !important;
+    border-radius: 8px;
     font-weight: 600 !important;
     border: 1px solid var(--border) !important;
     box-shadow: none !important;
