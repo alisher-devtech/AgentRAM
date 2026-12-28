@@ -42,13 +42,28 @@ div[data-testid="stMainBlockContainer"] {
 }
 header[data-testid="stHeader"] {
     background: transparent !important;
-    height: 0 !important;
-    min-height: 0 !important;
-    overflow: visible !important;
+    pointer-events: none !important;
 }
-div[data-testid="stToolbar"],
+header[data-testid="stHeader"] button,
+div[data-testid="stSidebarCollapsedControl"],
+div[data-testid="collapsedControl"],
+button[data-testid="stExpandSidebarButton"],
+button[data-testid="stBaseButton-headerNoPadding"] {
+    pointer-events: auto !important;
+    visibility: visible !important;
+    opacity: 1 !important;
+}
+button[data-testid="stExpandSidebarButton"] {
+    background: #FFFFFF !important;
+    border: 1px solid #CBD5E1 !important;
+    border-radius: 10px !important;
+    box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08) !important;
+    color: #0F172A !important;
+}
 div[data-testid="stDecoration"],
 .stDeployButton,
+div[data-testid="stAppDeployButton"],
+div[data-testid="stMainMenu"],
 div[data-testid="stStatusWidget"] {
     display: none !important;
 }
@@ -147,10 +162,10 @@ section[data-testid="stSidebar"] div[data-testid="stVerticalBlockBorderWrapper"]
     border-radius: 16px;
     padding: 18px 24px;
     display: flex;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     align-items: center;
     justify-content: space-between;
-    gap: 16px;
+    gap: 18px;
     box-shadow: 0 1px 4px rgba(15, 23, 42, 0.04);
     margin-bottom: 14px;
 }
@@ -220,48 +235,30 @@ section[data-testid="stSidebar"] div[data-testid="stVerticalBlockBorderWrapper"]
     color: #047857;
 }
 
-/* ───────── Beautiful Pill Navigation Bar ───────── */
-div[class*="st-key-main_nav_pills"] {
-    margin: 2px 0 14px 0 !important;
-}
-div[class*="st-key-main_nav_pills"] [role="radiogroup"] {
-    display: flex !important;
-    flex-wrap: wrap !important;
-    gap: 8px !important;
-    background: transparent !important;
-    padding: 2px 0 !important;
-}
-div[class*="st-key-main_nav_pills"] [role="radiogroup"] > label {
-    background: #FFFFFF !important;
-    border: 1px solid #E2E8F0 !important;
+/* ───────── Native st.pills Polish ───────── */
+div[data-testid="stButtonGroup"] button {
     border-radius: 999px !important;
-    padding: 8px 18px !important;
-    margin: 0 !important;
-    cursor: pointer !important;
-    transition: all 0.16s ease !important;
-    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03) !important;
-}
-div[class*="st-key-main_nav_pills"] [role="radiogroup"] > label:hover {
-    border-color: #93C5FD !important;
-    background: #EFF6FF !important;
-}
-div[class*="st-key-main_nav_pills"] [role="radiogroup"] > label > div:first-child {
-    display: none !important;
-}
-div[class*="st-key-main_nav_pills"] [role="radiogroup"] > label p {
-    font-size: 13px !important;
+    padding: 0.48rem 1.05rem !important;
     font-weight: 600 !important;
+    font-size: 13px !important;
+    border: 1px solid #CBD5E1 !important;
+    background: #FFFFFF !important;
     color: #334155 !important;
-    margin: 0 !important;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03) !important;
+    transition: all 0.15s ease !important;
 }
-div[class*="st-key-main_nav_pills"] [role="radiogroup"] > label:has(input:checked) {
+div[data-testid="stButtonGroup"] button:hover {
+    border-color: #60A5FA !important;
+    background: #EFF6FF !important;
+    color: #1D4ED8 !important;
+}
+div[data-testid="stButtonGroup"] button[kind="pillsActive"],
+div[data-testid="stButtonGroup"] button[aria-pressed="true"] {
     background: #2563EB !important;
     border-color: #2563EB !important;
-    box-shadow: 0 4px 12px rgba(37, 99, 235, 0.28) !important;
-}
-div[class*="st-key-main_nav_pills"] [role="radiogroup"] > label:has(input:checked) p {
     color: #FFFFFF !important;
     font-weight: 700 !important;
+    box-shadow: 0 4px 12px rgba(37, 99, 235, 0.28) !important;
 }
 
 /* ───────── KPI Strip ───────── */
@@ -592,6 +589,7 @@ textarea {
 }
 
 @media (max-width: 960px) {
+    .hero-light { flex-wrap: wrap; }
     .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .q-grid { grid-template-columns: 1fr; }
     .rec-grid { grid-template-columns: 1fr; }
@@ -753,10 +751,12 @@ NAV_ITEMS = [
     "⏪ History & Undo",
     "📊 Benchmarks",
 ]
-active_page = st.radio(
+active_page = st.pills(
     "Navigation",
     NAV_ITEMS,
-    horizontal=True,
+    default=NAV_ITEMS[0],
+    selection_mode="single",
+    required=True,
     label_visibility="collapsed",
     key="main_nav_pills",
 )
