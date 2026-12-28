@@ -1,3 +1,4 @@
+import gc
 import json
 import os
 import time
@@ -25,6 +26,7 @@ def compute_recall(gt_list, approx_list):
 
 
 def measure_build_and_memory(index_obj, ids, vectors):
+    gc.collect()
     tracemalloc.start()
     t0 = time.perf_counter()
     index_obj.build(ids, vectors)
@@ -96,7 +98,22 @@ def run_all():
     os.makedirs(os.path.join("benchmark", "plots"), exist_ok=True)
     data = np.load(os.path.join("data", "embeddings.npz"))
     k = 5
-    num_queries = 20
+    num_queries = 40
+    lsh_tables = 12
+    lsh_bits = 8
+
+    # Warm up NumPy / RNG / index classes so first tracemalloc reading is clean
+    warm_ids = list(range(20))
+    warm_vecs = data["mem_32"][:20]
+    warm_q = data["qry_32"][0]
+    for warm_idx in [
+        BruteForceIndex(),
+        KDTreeIndex(),
+        LSHIndex(num_tables=lsh_tables, num_bits=lsh_bits, seed=42),
+    ]:
+        warm_idx.build(warm_ids, warm_vecs)
+        warm_idx.search(warm_q, k)
+    gc.collect()
 
     n_values = [200, 500, 1000, 2000, 3500, 5000]
     mem_32 = data["mem_32"]
@@ -122,7 +139,7 @@ def run_all():
         _, kd_mem = measure_build_and_memory(kd, ids, vecs)
         kd_time, kd_rec, _ = measure_queries(kd, qry_32, k, gt)
 
-        lsh = LSHIndex(num_tables=12, num_bits=6, seed=42)
+        lsh = LSHIndex(num_tables=lsh_tables, num_bits=lsh_bits, seed=42)
         _, lsh_mem = measure_build_and_memory(lsh, ids, vecs)
         lsh_time, lsh_rec, _ = measure_queries(lsh, qry_32, k, gt)
 
@@ -146,6 +163,7 @@ def run_all():
         "dim_values": dim_values,
         "time_ms": {"Brute Force": [], "KD-Tree": [], "LSH": []},
         "recall": {"Brute Force": [], "KD-Tree": [], "LSH": []},
+        "memory_kb": {"Brute Force": [], "KD-Tree": [], "LSH": []},
     }
 
     for dim in dim_values:
@@ -154,15 +172,15 @@ def run_all():
         qrys = data[f"qry_{dim}"][:num_queries]
 
         bf = BruteForceIndex()
-        bf.build(ids_dim, vecs)
+        _, bf_mem = measure_build_and_memory(bf, ids_dim, vecs)
         bf_time, _, gt = measure_queries(bf, qrys, k)
 
         kd = KDTreeIndex()
-        kd.build(ids_dim, vecs)
+        _, kd_mem = measure_build_and_memory(kd, ids_dim, vecs)
         kd_time, kd_rec, _ = measure_queries(kd, qrys, k, gt)
 
-        lsh = LSHIndex(num_tables=12, num_bits=6, seed=42)
-        lsh.build(ids_dim, vecs)
+        lsh = LSHIndex(num_tables=lsh_tables, num_bits=lsh_bits, seed=42)
+        _, lsh_mem = measure_build_and_memory(lsh, ids_dim, vecs)
         lsh_time, lsh_rec, _ = measure_queries(lsh, qrys, k, gt)
 
         scaling_dim["time_ms"]["Brute Force"].append(round(bf_time, 4))
@@ -173,7 +191,18 @@ def run_all():
         scaling_dim["recall"]["KD-Tree"].append(round(kd_rec, 4))
         scaling_dim["recall"]["LSH"].append(round(lsh_rec, 4))
 
+        scaling_dim["memory_kb"]["Brute Force"].append(round(bf_mem, 2))
+        scaling_dim["memory_kb"]["KD-Tree"].append(round(kd_mem, 2))
+        scaling_dim["memory_kb"]["LSH"].append(round(lsh_mem, 2))
+
     results = {
+        "config": {
+            "k": k,
+            "num_queries": num_queries,
+            "lsh_num_tables": lsh_tables,
+            "lsh_num_bits": lsh_bits,
+            "n_dim_test": n_dim_test,
+        },
         "scaling_n": scaling_n,
         "scaling_dim": scaling_dim,
     }

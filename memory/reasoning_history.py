@@ -8,13 +8,14 @@ class ReasoningHistory:
         self.undo_stack = Stack(capacity)
         self.step_counter = 0
 
-    def add_step(self, action, description, memory_id=None):
+    def add_step(self, action, description, memory_id=None, extra=None):
         self.step_counter += 1
         step = {
             "step": self.step_counter,
             "action": action,
             "description": description,
             "memory_id": memory_id,
+            "extra": extra,
         }
         self.timeline.insertAtEnd(step)
         self.undo_stack.push(step)

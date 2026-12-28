@@ -55,12 +55,21 @@ class AgentMemoryManager:
 
     def add_memory(self, text, vector, importance=5, record_history=True):
         evicted_id = None
+        evicted_snapshot = None
+        queue_removed_id = None
+
         if len(self.memories) >= self.max_memories:
             popped = self.avl.popMin()
             if popped is not None:
                 evicted_key, evicted_id = popped
                 if evicted_id in self.memories:
                     evicted_item = self.memories[evicted_id]
+                    evicted_snapshot = {
+                        "id": evicted_id,
+                        "importance": evicted_item["importance"],
+                        "text": evicted_item["text"],
+                        "vector": evicted_item["vector"],
+                    }
                     self.evicted_log.append({
                         "id": evicted_id,
                         "importance": evicted_item["importance"],
@@ -86,7 +95,7 @@ class AgentMemoryManager:
         self.lsh.insert(mem_id, vector)
 
         if self.recent_queue.isFull():
-            self.recent_queue.dequeue()
+            queue_removed_id = self.recent_queue.dequeue()
         self.recent_queue.enqueue(mem_id)
 
         if record_history:
@@ -95,6 +104,10 @@ class AgentMemoryManager:
                 "ADD",
                 f"Added memory #{mem_id} (importance={importance}): {short_text}",
                 memory_id=mem_id,
+                extra={
+                    "evicted_snapshot": evicted_snapshot,
+                    "queue_removed_id": queue_removed_id,
+                },
             )
 
         return mem_id, evicted_id
@@ -113,6 +126,35 @@ class AgentMemoryManager:
                 self.kd_tree.delete(mem_id)
                 self.lsh.delete(mem_id)
                 del self.memories[mem_id]
+
+            extra = step.get("extra") or {}
+            queue_removed_id = extra.get("queue_removed_id")
+            remaining_q = [qid for qid in self.recent_queue.toList() if qid != mem_id]
+            if queue_removed_id is not None:
+                remaining_q.insert(0, queue_removed_id)
+            rebuilt_q = CircularQueue(self.recent_queue.capacity)
+            for qid in remaining_q[-self.recent_queue.capacity:]:
+                rebuilt_q.enqueue(qid)
+            self.recent_queue = rebuilt_q
+
+            evicted_snapshot = extra.get("evicted_snapshot")
+            if evicted_snapshot is not None:
+                ev_id = evicted_snapshot["id"]
+                ev_imp = evicted_snapshot["importance"]
+                ev_text = evicted_snapshot["text"]
+                ev_vec = evicted_snapshot["vector"]
+                self.memories[ev_id] = {
+                    "id": ev_id,
+                    "text": ev_text,
+                    "importance": ev_imp,
+                    "vector": ev_vec,
+                }
+                self.avl.insert((ev_imp, ev_id), ev_id)
+                self.brute_force.insert(ev_id, ev_vec)
+                self.kd_tree.insert(ev_id, ev_vec)
+                self.lsh.insert(ev_id, ev_vec)
+                if len(self.evicted_log) > 0 and self.evicted_log[-1]["id"] == ev_id:
+                    self.evicted_log.pop()
 
         return step
 
@@ -170,6 +212,32 @@ class AgentMemoryManager:
                 "lsh": lsh_recall,
             },
         }
+
+    def query_index(self, method, query_vector, k=5, query_text="", record_history=True):
+        index_map = {
+            "Brute Force": self.brute_force,
+            "KD-Tree": self.kd_tree,
+            "LSH": self.lsh,
+        }
+        index_obj = index_map.get(method, self.brute_force)
+
+        t0 = time.perf_counter()
+        results = index_obj.search(query_vector, k)
+        elapsed_ms = (time.perf_counter() - t0) * 1000.0
+
+        top_id = results[0][1] if len(results) > 0 else None
+        if record_history:
+            short_q = query_text[:50] if query_text else "vector query"
+            self.history.add_step(
+                "QUERY",
+                f"[{method}] Queried '{short_q}' -> top match #{top_id}",
+                memory_id=top_id,
+            )
+
+        return results, elapsed_ms
+
+    def get_total_stored_chars(self):
+        return sum(len(mem["text"]) for mem in self.memories.values())
 
     def get_recent_memories(self):
         recent_ids = self.recent_queue.toList()
