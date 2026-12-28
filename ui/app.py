@@ -595,38 +595,30 @@ with st.sidebar:
     reset_btn = st.button("Reset Memory Store", width="stretch")
 
     st.divider()
-    st.markdown('<div class="sidebar-label">LLM Provider (Optional)</div>', unsafe_allow_html=True)
-    provider = st.selectbox("Provider", list(PROVIDER_DEFAULTS.keys()), index=0)
-    default_model = PROVIDER_DEFAULTS[provider]
-    api_key = ""
-    model_name = default_model
-
-    if provider != "Offline Preview (No API)":
-        env_key = get_env_api_key(provider)
-        api_key = st.text_input(
-            f"{provider} API Key",
-            value=env_key,
-            type="password",
-            help="Stored only in this session — never written to disk.",
-        )
-        model_name = st.text_input(
-            "Model Name",
-            value=default_model,
-            key=f"model_{provider}",
-        )
-        if api_key.strip():
-            st.markdown(
-                f'<span class="status-pill status-live">● Ready: {html.escape(provider)}</span>',
-                unsafe_allow_html=True,
-            )
-        else:
-            st.markdown(
-                '<span class="status-pill status-offline">○ No key — Offline Preview</span>',
-                unsafe_allow_html=True,
-            )
-    else:
+    st.markdown('<div class="sidebar-label">Gemini API (Optional)</div>', unsafe_allow_html=True)
+    default_model = PROVIDER_DEFAULTS["Gemini"]
+    env_key = get_env_api_key("Gemini")
+    api_key = st.text_input(
+        "Gemini API Key",
+        value=env_key,
+        type="password",
+        help="Leave blank for Offline Preview. Stored only in this session — never written to disk.",
+    )
+    model_name = st.text_input(
+        "Model Name",
+        value=default_model,
+        key="model_Gemini",
+    )
+    if api_key.strip():
+        provider = "Gemini"
         st.markdown(
-            '<span class="status-pill status-offline">○ Offline Preview Mode</span>',
+            '<span class="status-pill status-live">● Ready: Gemini</span>',
+            unsafe_allow_html=True,
+        )
+    else:
+        provider = "Offline Preview (No API)"
+        st.markdown(
+            '<span class="status-pill status-offline">○ No key — Offline Preview</span>',
             unsafe_allow_html=True,
         )
 
@@ -1286,7 +1278,7 @@ with tab_bench:
 </div>
 <div class="rec-card" style="--rcolor:#EA580C;">
 <div class="rec-title">LSH (LinkedList Buckets)</div>
-<div class="rec-body"><b>12.8× faster</b> at N=5000 (32D) with 0.84 Recall@5, trading higher RAM for speed.</div>
+<div class="rec-body"><b>3.1× faster</b> at N=290 (32D) with 0.96 Recall@5, trading higher RAM for speed.</div>
 </div>
 </div>
 """,

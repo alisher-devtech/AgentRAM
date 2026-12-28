@@ -5,14 +5,10 @@ import requests
 PROVIDER_DEFAULTS = {
     "Offline Preview (No API)": "",
     "Gemini": "gemini-3.5-flash-lite",
-    "Groq": "llama-3.1-8b-instant",
-    "xAI Grok": "grok-2-latest",
 }
 
 ENV_KEY_MAP = {
     "Gemini": "GEMINI_API_KEY",
-    "Groq": "GROQ_API_KEY",
-    "xAI Grok": "XAI_API_KEY",
 }
 
 
@@ -22,7 +18,7 @@ def estimate_tokens(text):
     return max(1, math.ceil(len(text) / 4))
 
 
-def get_env_api_key(provider):
+def get_env_api_key(provider="Gemini"):
     env_name = ENV_KEY_MAP.get(provider)
     if not env_name:
         return ""
@@ -101,74 +97,31 @@ def _call_gemini(prompt, api_key, model):
         return None, f"Unexpected Gemini response format: {str(data)[:300]}"
 
 
-def _call_openai_compatible(base_url, provider_name, prompt, api_key, model):
-    headers = {
-        "Authorization": f"Bearer {api_key}",
-        "Content-Type": "application/json",
-    }
-    payload = {
-        "model": model,
-        "messages": [{"role": "user", "content": prompt}],
-        "temperature": 0.2,
-        "max_tokens": 1024,
-    }
-    resp = requests.post(base_url, headers=headers, json=payload, timeout=30)
-    if resp.status_code != 200:
-        return None, f"{provider_name} API error ({resp.status_code}): {resp.text[:300]}"
-    data = resp.json()
-    try:
-        text = data["choices"][0]["message"]["content"]
-        usage = data.get("usage", {})
-        return {
-            "text": text.strip(),
-            "prompt_tokens": usage.get("prompt_tokens"),
-            "output_tokens": usage.get("completion_tokens"),
-        }, None
-    except (KeyError, IndexError, TypeError):
-        return None, f"Unexpected {provider_name} response format: {str(data)[:300]}"
-
-
 def generate_answer(provider, prompt, retrieved_memories, api_key="", model=""):
     if provider == "Offline Preview (No API)" or not api_key.strip():
         if len(retrieved_memories) == 0:
             preview = (
-                "Offline Preview: No matching memories were retrieved, so an AI model "
+                "Offline Preview: No matching memories were retrieved, so Gemini "
                 "would not receive relevant context."
             )
         else:
             top = retrieved_memories[0]
             preview = (
-                f"Offline Preview (no API key entered). Top retrieved memory "
+                f"Offline Preview (no Gemini API key entered). Top retrieved memory "
                 f"(#{top['id']}, importance {top['importance']}):\n\n> {top['text']}\n\n"
-                "Enter a Gemini, Groq, or xAI Grok API key in the sidebar to generate a live AI answer "
+                "Enter a Gemini API key in the sidebar to generate a live answer "
                 "from the exact prompt shown below."
             )
         return {"text": preview, "prompt_tokens": None, "output_tokens": None, "mode": "offline"}, None
 
-    chosen_model = model.strip() or PROVIDER_DEFAULTS.get(provider, "")
+    if provider != "Gemini":
+        return None, f"Unsupported provider: {provider}"
+
+    chosen_model = model.strip() or PROVIDER_DEFAULTS["Gemini"]
     try:
-        if provider == "Gemini":
-            result, err = _call_gemini(prompt, api_key.strip(), chosen_model)
-        elif provider == "Groq":
-            result, err = _call_openai_compatible(
-                "https://api.groq.com/openai/v1/chat/completions",
-                "Groq",
-                prompt,
-                api_key.strip(),
-                chosen_model,
-            )
-        elif provider == "xAI Grok":
-            result, err = _call_openai_compatible(
-                "https://api.x.ai/v1/chat/completions",
-                "xAI Grok",
-                prompt,
-                api_key.strip(),
-                chosen_model,
-            )
-        else:
-            return None, f"Unsupported provider: {provider}"
+        result, err = _call_gemini(prompt, api_key.strip(), chosen_model)
     except requests.RequestException as exc:
-        return None, f"Network error calling {provider}: {exc}"
+        return None, f"Network error calling Gemini: {exc}"
 
     if err:
         return None, err

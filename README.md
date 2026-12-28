@@ -25,7 +25,7 @@ User Question
 └────────────────┬───────────────────┘
                  │  Only Top-K snippets (often 90%+ fewer tokens)
                  ▼
-  LLM (Gemini / Groq / xAI Grok) — optional
+  LLM (Gemini) — optional
                  │
                  ▼
           Answer (optionally saved back into AgentRAM)
@@ -46,19 +46,17 @@ pip install -r requirements.txt
 streamlit run ui/app.py
 ```
 
-### 2. Optional Live LLM Keys (Never Hardcoded)
-The **AI Chat & Context Savings** tab works out of the box in **Offline Preview (No API)** mode. To generate live answers, pick a provider in the sidebar and paste your key (kept in session only), or set an environment variable before launching:
+### 2. Optional Gemini API Key (Never Hardcoded)
+The **AI Chat** tab works out of the box in **Offline Preview** mode. To generate live answers, paste your **Gemini API Key** in the sidebar (kept in session only), or set `GEMINI_API_KEY` before launching:
 
 | Provider | Default Model | Environment Variable |
 |---|---|---|
 | Gemini | `gemini-3.5-flash-lite` | `GEMINI_API_KEY` |
-| Groq | `llama-3.1-8b-instant` | `GROQ_API_KEY` |
-| xAI Grok | `grok-2-latest` | `XAI_API_KEY` |
 
-### 3. Rebuild Embeddings or Benchmarks (Optional)
-Precomputed SQuAD v1.1 embeddings (`data/embeddings.npz`) and benchmark outputs (`benchmark/results.json`, `benchmark/plots/*.png`) are already included. To regenerate them:
+### 3. Rebuild Dataset or Benchmarks (Optional)
+Precomputed official **UET Lahore** data (`data/uet_dataset.json`, `data/embeddings.npz`) and benchmark outputs (`benchmark/results.json`, `benchmark/plots/*.png`) are already included. To regenerate them:
 ```powershell
-.venv\Scripts\python.exe data\build_embeddings.py
+.venv\Scripts\python.exe data\build_uet_dataset.py
 .venv\Scripts\python.exe -m benchmark.run_benchmarks
 ```
 
@@ -81,12 +79,13 @@ Final_Project/
 ├── memory/
 │   ├── memory_manager.py    # Bounded memory, AVL eviction, undo rollback, query interface
 │   ├── reasoning_history.py # LinkedList timeline + Stack undo
-│   └── llm_client.py        # Gemini, Groq, xAI Grok, and Offline Preview + token estimator
+│   └── llm_client.py        # Gemini API + Offline Preview + token estimator
 ├── data/
-│   ├── build_embeddings.py  # One-time offline SQuAD v1.1 encoder (TF-IDF + TruncatedSVD)
-│   ├── embeddings.npz       # Precomputed L2-normalized vectors (8D, 32D, 64D, 128D, 384D)
+│   ├── build_uet_dataset.py # Official UET Lahore crawler (uet.edu.pk subdomains + Wikipedia)
+│   ├── uet_dataset.json     # 290 deduplicated official UET Lahore records
+│   ├── embeddings.npz       # Precomputed L2-normalized vectors (8D, 32D, 64D, 128D, 289D)
 │   ├── metadata.json        # Stored passages + importance levels
-│   ├── queries.json         # Held-out benchmark/demo queries
+│   ├── queries.json         # 33 official UET Lahore FAQ questions
 │   └── text_encoder.pkl     # Saved vectorizer + SVD encoder for live queries
 ├── benchmark/
 │   ├── run_benchmarks.py    # Scaling N and D experiments (time, recall@5, memory)
@@ -143,33 +142,33 @@ $$T(n) = \Theta\!\left(n^{\log_b a} \log^{p+1} n\right) = \Theta\!\left(n \log^2
 
 ## Measured Benchmark Results
 
-Configuration (`benchmark/results.json`): **SQuAD v1.1**, `k = 5`, `num_queries = 40`, LSH `num_tables = 12`, `num_bits = 8` (256 buckets/table). Memory measured via `tracemalloc` after warmup and `gc.collect()`.
+Configuration (`benchmark/results.json`): **Official UET Lahore (`uet.edu.pk` + Wikipedia)**, `N = 290`, `k = 5`, `num_queries = 33`, LSH `num_tables = 12`, `num_bits = 6`. Memory measured via `tracemalloc` after warmup and `gc.collect()`.
 
 ### Scaling Number of Memories $N$ (at $D = 32$)
 
 | $N$ | BF Time (ms) | KD Time (ms) | LSH Time (ms) | BF Recall@5 | KD Recall@5 | LSH Recall@5 | BF Mem (KB) | KD Mem (KB) | LSH Mem (KB) |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 200 | 0.81 | 2.09 | 0.16 | 1.00 | 1.00 | 0.34 | 31.0 | 91.0 | 259.6 |
-| 500 | 1.60 | 3.31 | 0.41 | 1.00 | 1.00 | 0.30 | 72.7 | 212.2 | 621.6 |
-| 1000 | 2.89 | 6.38 | 1.07 | 1.00 | 1.00 | 0.36 | 145.4 | 363.3 | 1206.2 |
-| 2000 | 7.30 | 14.51 | 1.28 | 1.00 | 1.00 | 0.47 | 290.8 | 610.2 | 2352.8 |
-| 3500 | 19.76 | 18.87 | 1.30 | 1.00 | 1.00 | 0.64 | 526.8 | 998.7 | 4051.2 |
-| 5000 | 20.01 | 25.88 | 1.56 | 1.00 | 1.00 | 0.84 | 690.9 | 1315.1 | 5663.5 |
+| 50 | 0.11 | 0.13 | 0.09 | 1.00 | 1.00 | 0.90 | 7.7 | 27.8 | 110.1 |
+| 100 | 0.21 | 0.27 | 0.11 | 1.00 | 1.00 | 0.93 | 15.5 | 48.8 | 184.5 |
+| 150 | 0.27 | 0.48 | 0.13 | 1.00 | 1.00 | 0.95 | 20.9 | 67.5 | 250.5 |
+| 200 | 0.37 | 0.49 | 0.16 | 1.00 | 1.00 | 0.96 | 30.9 | 90.8 | 322.3 |
+| 250 | 0.56 | 0.77 | 0.21 | 1.00 | 1.00 | 0.96 | 36.4 | 109.4 | 381.9 |
+| 290 | 0.63 | 0.76 | 0.20 | 1.00 | 1.00 | 0.96 | 40.7 | 124.6 | 427.7 |
 
-### Scaling Dimensions $D$ (at $N = 1500$)
+### Scaling Dimensions $D$ (at $N = 290$)
 
 | $D$ | BF Time (ms) | KD Time (ms) | LSH Time (ms) | KD Recall@5 | LSH Recall@5 | LSH Mem (KB) |
 |---:|---:|---:|---:|---:|---:|---:|
-| 8 | 3.84 | 2.19 | 0.99 | 1.00 | 0.75 | 1707.1 |
-| 32 | 3.40 | 6.00 | 0.46 | 1.00 | 0.43 | 1808.4 |
-| 64 | 4.60 | 5.01 | 0.35 | 1.00 | 0.31 | 1880.2 |
-| 128 | 3.56 | 6.06 | 0.37 | 1.00 | 0.26 | 1944.0 |
-| 384 | 7.81 | 5.03 | 0.35 | 1.00 | 0.10 | 2098.5 |
+| 8 | 0.54 | 0.52 | 0.41 | 1.00 | 1.00 | 368.1 |
+| 32 | 0.65 | 0.86 | 0.24 | 1.00 | 0.96 | 427.7 |
+| 64 | 0.57 | 1.37 | 0.21 | 1.00 | 0.87 | 443.5 |
+| 128 | 0.62 | 1.03 | 0.19 | 1.00 | 0.69 | 467.0 |
+| 289 | 0.72 | 0.83 | 0.16 | 1.00 | 0.50 | 515.2 |
 
 ### Theory vs. Measured Observations
-1. **Brute Force scales linearly in both time and memory:** From `N=200` to `N=5000` (25×), memory grew ~22.3× (`31.0 KB → 690.9 KB`) and query time grew ~24.8× (`0.81 ms → 20.01 ms`), matching $O(n)$.
-2. **KD-Tree keeps `Recall@5 = 1.0` everywhere** because our implementation performs *exact* backtracking (`diff² < best[-1]`). Thus, the **curse of dimensionality appears in speed rather than recall**: it beats Brute Force at `D=8` (`2.19 ms` vs `3.84 ms`), but backtracking eliminates pruning gains at `D ≥ 32` (`6.00 ms` vs `3.40 ms` at `D=32`).
-3. **LSH gives the biggest speedup but uses the most memory:** At `N=5000 (32D)`, LSH is **~12.8× faster** than Brute Force (`1.56 ms` vs `20.01 ms`) with `0.84` Recall@5, while consuming **~8.2× more memory** (`5663.5 KB` vs `690.9 KB`). Increasing $D$ shrinks collision probability, so Recall@5 drops sharply from `0.75` (`8D`) to `0.10` (`384D`).
+1. **Brute Force scales linearly in both time and memory:** From `N=50` to `N=290` (~5.8×), memory grew ~5.3× (`7.7 KB → 40.7 KB`) and query time grew ~5.8× (`0.11 ms → 0.63 ms`), matching $O(n)$.
+2. **KD-Tree keeps `Recall@5 = 1.0` everywhere** because our implementation performs *exact* backtracking (`diff² < best[-1]`). At `D=8` it edges out Brute Force (`0.52 ms` vs `0.54 ms`), while at higher $D$ backtracking reduces pruning gains.
+3. **LSH gives the biggest speedup but uses the most memory:** At `N=290 (32D)`, LSH is **~3.1× faster** than Brute Force (`0.20 ms` vs `0.63 ms`) with `0.96` Recall@5, while consuming **~10.5× more memory** (`427.7 KB` vs `40.7 KB`). As $D$ grows, Recall@5 drops cleanly from `1.00` (`8D`) to `0.50` (`289D`).
 
 ---
 
