@@ -79,7 +79,6 @@ def build_manager(metadata, embeddings, dim, max_memories, recent_cap):
 
 
 def get_index_bench_stats(bench, active_dim):
-    """Read real time_ms, recall@5, and memory_kb from benchmark/results.json."""
     if not bench:
         return None
     scaling_dim = bench.get("scaling_dim", {})
@@ -87,7 +86,6 @@ def get_index_bench_stats(bench, active_dim):
     n_used = bench.get("config", {}).get("n_dim_test", 0)
     if not dim_vals:
         return None
-    # Pick exact matching dimension or nearest available one from results.json
     best_idx = min(range(len(dim_vals)), key=lambda i: abs(dim_vals[i] - active_dim))
     d_used = dim_vals[best_idx]
     out = {"d_used": d_used, "n_used": n_used, "methods": {}}
@@ -103,6 +101,17 @@ def get_index_bench_stats(bench, active_dim):
     return out
 
 
+def short_label_from_text(text, max_len=48):
+    clean = " ".join(text.replace("\n", " ").split())
+    if clean.startswith("[") and "]" in clean:
+        bracket = clean[1 : clean.index("]")]
+        if "|" in bracket:
+            clean = bracket.split("|", 1)[1].strip()
+        else:
+            clean = clean[clean.index("]") + 1 :].strip()
+    return clean[:max_len] + ("…" if len(clean) > max_len else "")
+
+
 def render_memory_map(mgr, retrieved_ids):
     used = len(mgr.memories)
     capacity = mgr.max_memories
@@ -110,9 +119,8 @@ def render_memory_map(mgr, retrieved_ids):
     next_evict_id = min_entry[1] if min_entry is not None else None
     retrieved_set = set(retrieved_ids or [])
 
-    sorted_ids = sorted(mgr.memories.keys())
     cells = []
-    for mem_id in sorted_ids:
+    for mem_id in sorted(mgr.memories.keys()):
         mem = mgr.memories[mem_id]
         imp = mem["importance"]
         if imp <= 3:
@@ -142,27 +150,19 @@ def render_memory_map(mgr, retrieved_ids):
         tooltip = html.escape(f"Empty slot ({slot_num + 1} of {empty_slots} free)", quote=True)
         cells.append(f'<div class="mmap-cell mmap-empty" title="{tooltip}"></div>')
 
-    evict_note = (
-        f'<span class="ar-pill ar-pill-red">Next evict: #{next_evict_id}</span>'
-        if next_evict_id is not None
-        else '<span class="ar-pill ar-pill-muted">Tree empty</span>'
-    )
-
     map_html = (
         f'<div class="ar-card">'
         f'<div class="ar-card-head">'
-        f'<div><div class="ar-card-title">Memory map: {used} of {capacity} slots</div>'
-        f'<div class="ar-card-sub">Sorted by ID · hover any slot for preview</div></div>'
-        f'{evict_note}'
+        f'<div class="ar-card-title">Memory map: {used} of {capacity} slots</div>'
         f'</div>'
         f'<div class="mmap-grid">{"".join(cells)}</div>'
         f'<div class="mmap-legend">'
-        f'<span class="leg-item"><span class="leg-sw" style="background:#C5DDD6;"></span>Imp 1–3</span>'
-        f'<span class="leg-item"><span class="leg-sw" style="background:#72B5A6;"></span>Imp 4–7</span>'
-        f'<span class="leg-item"><span class="leg-sw" style="background:#0B7A6A;"></span>Imp 8–10</span>'
+        f'<span class="leg-item"><span class="leg-sw" style="background:#C5DDD6;"></span>1–3</span>'
+        f'<span class="leg-item"><span class="leg-sw" style="background:#72B5A6;"></span>4–7</span>'
+        f'<span class="leg-item"><span class="leg-sw" style="background:#0B7A6A;"></span>8–10</span>'
         f'<span class="leg-item"><span class="leg-sw" style="background:#FFFFFF;border:1px dashed #9DB4AC;"></span>Empty</span>'
         f'<span class="leg-item"><span class="leg-sw" style="background:#FFFFFF;border:2px solid #E8A317;"></span>Retrieved</span>'
-        f'<span class="leg-item"><span class="leg-sw" style="background:#FFFFFF;border:2px solid #C93B3B;"></span>Next evict</span>'
+        f'<span class="leg-item"><span class="leg-sw" style="background:#FFFFFF;border:2px solid #C93B3B;"></span>Evict next (#{next_evict_id if next_evict_id is not None else "—"})</span>'
         f'</div>'
         f'</div>'
     )
@@ -183,7 +183,6 @@ def select_index(index_name):
 
 
 def distance_to_score(dist):
-    """Exact cosine similarity for L2-normalized vectors: dist = 2 - 2*cos."""
     return max(0.0, min(1.0, 1.0 - float(dist) / 2.0))
 
 
@@ -193,9 +192,9 @@ bench = load_benchmark_results()
 actual_max_dim = int(embeddings["mem_384"].shape[1])
 total_dataset_len = len(metadata)
 
-# Initialize persistent UI state
+# Persistent session state across tabs
 st.session_state.setdefault("active_tab", "ask")
-st.session_state.setdefault("selected_index", "KD-Tree")
+st.session_state.setdefault("selected_index", "LSH")
 st.session_state.setdefault("search_seq", 0)
 st.session_state.setdefault("last_ask", None)
 st.session_state.setdefault("last_retrieved_ids", [])
@@ -207,68 +206,58 @@ st.session_state.setdefault(
     queries[0]["question"] if queries else "What are the hostel facilities at UET Lahore?",
 )
 
-# ───────────────────────── SIDEBAR ─────────────────────────
+# ───────────────────────── SIDEBAR (SS1 style: clean single white panel) ─────────────────────────
 with st.sidebar:
     st.markdown(
         '<div class="sb-brand">'
         '<div class="sb-logo">A</div>'
         '<div><div class="sb-name">AgentRAM</div>'
-        '<div class="sb-sub">UET Lahore · DSA Engine</div></div>'
+        '<div class="sb-sub">UET Lahore · Pure DSA</div></div>'
         '</div>',
         unsafe_allow_html=True,
     )
 
-    with st.container(border=True):
-        st.markdown('<div class="sb-label" style="margin-top:0;">Engine settings</div>', unsafe_allow_html=True)
-        dim = st.selectbox(
-            "Vector dimensions",
-            [8, 32, 64, 128, 384],
-            index=4,
-            format_func=lambda d: f"{min(d, actual_max_dim)}D (max)" if d == 384 else f"{min(d, actual_max_dim)}D",
-        )
-        max_memories = st.slider(
-            "AVL capacity",
-            min_value=20,
-            max_value=total_dataset_len,
-            value=total_dataset_len,
-            step=10,
-            help=f"Official UET Lahore records available: {total_dataset_len}",
-        )
-        recent_cap = st.slider("Circular queue size", 3, 25, 8)
-        top_k = st.slider("Top-K matches", 1, 10, 4)
+    dim = st.selectbox(
+        "Vector dimensions",
+        [8, 32, 64, 128, 384],
+        index=4,
+        format_func=lambda d: f"{min(d, actual_max_dim)}D (max)" if d == 384 else f"{min(d, actual_max_dim)}D",
+    )
+    max_memories = st.slider(
+        "AVL capacity",
+        min_value=20,
+        max_value=total_dataset_len,
+        value=total_dataset_len,
+        step=10,
+        help=f"Official UET Lahore records available: {total_dataset_len}",
+    )
+    recent_cap = st.slider("Queue size", 3, 25, 8)
+    top_k = st.slider("Top-K results", 1, 10, 4)
+    save_importance = st.slider("Q&A importance", 1, 10, 7)
+    auto_store = st.checkbox("Auto-save Q&A", value=True)
 
-    st.write("")
-    with st.container(border=True):
-        st.markdown('<div class="sb-label" style="margin-top:0;">Memory write policy</div>', unsafe_allow_html=True)
-        save_importance = st.slider("Q&A importance", 1, 10, 7)
-        auto_store = st.checkbox("Auto-save grounded Q&A", value=True)
+    st.markdown('<div class="sb-divider"></div>', unsafe_allow_html=True)
 
-    st.write("")
-    with st.container(border=True):
-        st.markdown('<div class="sb-label" style="margin-top:0;">Gemini API (optional)</div>', unsafe_allow_html=True)
-        default_model = PROVIDER_DEFAULTS["Gemini"]
-        env_key = get_env_api_key("Gemini")
-        api_key = st.text_input(
-            "Gemini API key",
-            value=env_key,
-            type="password",
-            placeholder="Leave blank for offline",
-            help="Session only — never saved to disk.",
-        )
-        model_name = st.text_input(
-            "Model name",
-            value=default_model,
-            key="model_Gemini",
-        )
-        if api_key.strip():
-            provider = "Gemini"
-            st.markdown('<span class="status-pill status-online">● Online · Gemini</span>', unsafe_allow_html=True)
-        else:
-            provider = "Offline Preview (No API)"
-            st.markdown('<span class="status-pill status-offline">○ Offline preview</span>', unsafe_allow_html=True)
+    default_model = PROVIDER_DEFAULTS["Gemini"]
+    env_key = get_env_api_key("Gemini")
+    api_key = st.text_input(
+        "Gemini API key",
+        value=env_key,
+        type="password",
+        placeholder="Leave blank for offline",
+        help="Session only — never saved to disk.",
+    )
+    model_name = st.text_input("Model name", value=default_model, key="model_Gemini")
 
-    st.write("")
-    reset_btn = st.button("Reset memory store", width="stretch")
+    if api_key.strip():
+        provider = "Gemini"
+        st.markdown('<span class="status-pill status-online">● Online · Gemini</span>', unsafe_allow_html=True)
+    else:
+        provider = "Offline Preview (No API)"
+        st.markdown('<span class="status-pill status-offline">○ Offline preview</span>', unsafe_allow_html=True)
+
+    st.markdown('<div class="sb-divider"></div>', unsafe_allow_html=True)
+    reset_btn = st.button("Reset memory store", key="sb_reset_btn", width="stretch")
 
 # ───────────────────────── MANAGER INIT / RESET ─────────────────────────
 config_key = (dim, max_memories, recent_cap)
@@ -336,22 +325,13 @@ for col, (tab_key, label, widget_key) in zip(nav_cols, nav_specs):
 st.write("")
 active_tab = st.session_state["active_tab"]
 
-# ═════════════════════════ TAB 1: ASK ═════════════════════════
+# ═════════════════════════ TAB 1: ASK (SS1 + SS2) ═════════════════════════
 if active_tab == "ask":
     left_col, right_col = st.columns([2.3, 1], gap="medium")
 
     with left_col:
-        # Question box + FAQ chips + custom question option
+        # Compact query card keeping Most asked FAQ / Custom question option + quick chips
         with st.container(border=True):
-            st.markdown(
-                '<div class="ar-card-head">'
-                '<div><div class="ar-card-title">Ask AgentRAM</div>'
-                '<div class="ar-card-sub">Search official UET Lahore records with your selected DSA index.</div></div>'
-                f'<span class="ar-pill ar-pill-mint">Index: {html.escape(st.session_state["selected_index"])}</span>'
-                '</div>',
-                unsafe_allow_html=True,
-            )
-
             q_source = st.radio(
                 "Question source",
                 ["Most asked FAQ", "Custom question"],
@@ -359,34 +339,30 @@ if active_tab == "ask":
                 key="ask_q_source",
                 label_visibility="collapsed",
             )
-            if q_source == "Most asked FAQ":
-                picked_faq = st.selectbox(
-                    "Official UET Lahore FAQ",
-                    [q["question"] for q in queries],
-                    key="ask_faq_select",
-                )
-                active_question = picked_faq
-            else:
-                active_question = st.text_input(
-                    "Question",
-                    key="ask_question_input",
-                    placeholder="Type a question about UET Lahore...",
-                    label_visibility="collapsed",
-                )
-
-            q_btn_col, clr_btn_col, _ = st.columns([1.4, 0.9, 2.7])
-            with q_btn_col:
+            qi_col, qb_col = st.columns([4.1, 1.3], gap="small")
+            with qi_col:
+                if q_source == "Most asked FAQ":
+                    active_question = st.selectbox(
+                        "Official UET Lahore FAQ",
+                        [q["question"] for q in queries],
+                        key="ask_faq_select",
+                        label_visibility="collapsed",
+                    )
+                else:
+                    active_question = st.text_input(
+                        "Custom question",
+                        key="ask_question_input",
+                        placeholder="Type a question about UET Lahore...",
+                        label_visibility="collapsed",
+                    )
+            with qb_col:
                 ask_btn = st.button("Retrieve and ask", type="primary", width="stretch")
-            with clr_btn_col:
-                clear_btn = st.button("Clear", width="stretch")
 
-            # Quick FAQ chips that fill the question box
             if queries:
-                st.markdown('<div class="note-muted" style="margin-top:8px;">Quick FAQ chips (click to fill):</div>', unsafe_allow_html=True)
                 chip_queries = queries[:4]
                 chip_cols = st.columns(len(chip_queries))
                 for idx_c, (cc, cq) in enumerate(zip(chip_cols, chip_queries)):
-                    short_lbl = cq["question"][:28].rstrip() + ("…" if len(cq["question"]) > 28 else "")
+                    short_lbl = cq["question"][:22].rstrip() + ("…" if len(cq["question"]) > 22 else "")
                     with cc:
                         st.button(
                             short_lbl,
@@ -397,10 +373,24 @@ if active_tab == "ask":
                             width="stretch",
                         )
 
-        if clear_btn:
-            st.session_state["last_ask"] = None
-            st.session_state["last_retrieved_ids"] = []
-            st.rerun()
+        # 3 slim pill-style selectable index cards directly below query bar (SS1)
+        idx_cols = st.columns(3, gap="small")
+        idx_specs = [
+            ("Brute Force", "Brute force", "idx_sel_bf"),
+            ("KD-Tree", "KD-Tree", "idx_sel_kd"),
+            ("LSH", "LSH", "idx_sel_lsh"),
+        ]
+        for col, (name, label, btn_key) in zip(idx_cols, idx_specs):
+            is_sel = st.session_state["selected_index"] == name
+            with col:
+                st.button(
+                    label,
+                    key=btn_key,
+                    type="primary" if is_sel else "secondary",
+                    on_click=select_index,
+                    args=(name,),
+                    width="stretch",
+                )
 
         if ask_btn and active_question.strip():
             chosen_index = st.session_state["selected_index"]
@@ -466,9 +456,9 @@ if active_tab == "ask":
                     mem_vec = encode_text(mem_entry, encoder, dim)
                     stored_id, evicted_id = mgr.add_memory(mem_entry, mem_vec, importance=save_importance)
                 elif mode_label != "live":
-                    save_note = "Not auto-saved (offline preview)"
+                    save_note = "Not auto-saved (offline preview)."
                 else:
-                    save_note = "Not auto-saved (answer not in context)"
+                    save_note = "Not auto-saved (answer not in context)."
 
             st.session_state["search_seq"] += 1
             st.session_state["last_retrieved_ids"] = [m["id"] for m in retrieved_mems]
@@ -493,23 +483,54 @@ if active_tab == "ask":
                 st.session_state["flash_msg"] = ("ok", f"Saved as memory #{stored_id}")
             st.rerun()
 
-        # Live token reduction card
         last = st.session_state.get("last_ask")
         if last is None:
             st.markdown(
-                '<div class="ar-card">'
+                '<div class="ar-card" style="margin-top:10px;">'
                 '<div class="ar-card-head">'
                 '<div class="ar-card-title">Live token reduction</div>'
-                '<span class="ar-pill ar-pill-muted">Waiting for query</span>'
+                '<span class="ar-pill ar-pill-muted">Waiting for search</span>'
                 '</div>'
                 '<div class="empty-box">'
                 '<div class="empty-title">No search run yet</div>'
-                '<div>Click <b>Retrieve and ask</b> to compare full memory tokens vs. tokens sent to the model.</div>'
+                '<div>Pick an FAQ or type a custom question and click <b>Retrieve and ask</b>.</div>'
                 '</div>'
                 '</div>',
                 unsafe_allow_html=True,
             )
         else:
+            # 1) Answer card right below index pills (SS1)
+            if last["mode_label"] == "live":
+                ans_cls, ans_pill = "ar-answer", '<span class="ar-pill ar-pill-muted">Online, Gemini</span>'
+                ans_body = html.escape(last["answer"]).replace("\n", "<br>")
+            elif last["mode_label"] == "error":
+                ans_cls, ans_pill = "ar-answer ar-answer-err", '<span class="ar-pill ar-pill-red">API error</span>'
+                ans_body = html.escape(last["error"] or "Unknown error")
+            else:
+                ans_cls, ans_pill = "ar-answer ar-answer-amber", '<span class="ar-pill ar-pill-amber">Offline preview</span>'
+                ans_body = html.escape(last["answer"]).replace("\n", "<br>")
+
+            if last["stored_id"] is not None:
+                if last["evicted_id"] is not None:
+                    cap_txt = f"Saved as #{last['stored_id']}. AVL evicted #{last['evicted_id']}."
+                else:
+                    cap_txt = f"Saved as #{last['stored_id']}."
+            else:
+                cap_txt = last.get("save_note", "")
+
+            st.markdown(
+                f'<div class="ar-card" style="margin-top:10px;">'
+                f'<div class="ar-card-head">'
+                f'<div class="ar-card-title">Answer</div>'
+                f'{ans_pill}'
+                f'</div>'
+                f'<div class="{ans_cls}">{ans_body}</div>'
+                f'{f"<div class=ar-caption>{html.escape(cap_txt)}</div>" if cap_txt else ""}'
+                f'</div>',
+                unsafe_allow_html=True,
+            )
+
+            # 2) Live token reduction card (SS1)
             s = last["stats"]
             full_tok = max(1, s["full_tokens"])
             sent_tok = (
@@ -520,140 +541,54 @@ if active_tab == "ask":
             saved_pct = max(0.0, (1.0 - (sent_tok / full_tok)) * 100.0)
             bar_w = max(1.0, min(100.0, (sent_tok / full_tok) * 100.0))
             anim_cls = "tok-anim-a" if last["seq"] % 2 == 0 else "tok-anim-b"
-            sent_label = f"{sent_tok:,} tok (API)" if last["actual_prompt_tokens"] is not None else f"~{sent_tok:,} tok"
+            sent_label = f"{sent_tok:,}" if last["actual_prompt_tokens"] is not None else f"~{sent_tok:,}"
 
             st.markdown(
                 f'<div class="ar-card">'
                 f'<div class="ar-card-head">'
                 f'<div class="ar-card-title">Live token reduction</div>'
-                f'<div>'
-                f'<span class="ar-pill ar-pill-muted">{html.escape(last["index"])} · {last["elapsed_ms"]:.2f} ms</span> '
-                f'<span class="ar-pill ar-pill-mint">-{saved_pct:.1f}% saved</span>'
-                f'</div>'
+                f'<span class="ar-pill ar-pill-mint">{html.escape(last["index"])} · {last["elapsed_ms"]:.2f} ms · -{saved_pct:.1f}% saved</span>'
                 f'</div>'
                 f'<div class="tok-row">'
                 f'<span>Full memory</span>'
                 f'<div class="tok-track"><div class="tok-fill-full"></div></div>'
-                f'<span class="tok-val">~{full_tok:,} tok</span>'
+                f'<span class="tok-val">{full_tok:,}</span>'
                 f'</div>'
                 f'<div class="tok-row">'
                 f'<span>Sent to model</span>'
                 f'<div class="tok-track"><div class="tok-fill-sent {anim_cls}" style="--target-w:{bar_w:.2f}%;"></div></div>'
-                f'<span class="tok-val tok-val-strong">{sent_label}</span>'
+                f'<span class="tok-val">{sent_label}</span>'
                 f'</div>'
                 f'</div>',
                 unsafe_allow_html=True,
             )
 
-        # 3 selectable index cards reading real results.json
-        bench_stats = get_index_bench_stats(bench, active_dim)
-        idx_meta = [
-            ("Brute Force", "Quickselect + Merge Sort", "idx_sel_bf"),
-            ("KD-Tree", "Median split + backtracking", "idx_sel_kd"),
-            ("LSH", "LinkedList hash buckets", "idx_sel_lsh"),
-        ]
-        if bench_stats:
-            st.markdown(
-                f'<div class="note-muted">Benchmark reference from <code>results.json</code> '
-                f'(D={bench_stats["d_used"]}, N={bench_stats["n_used"]}, Recall@5):</div>',
-                unsafe_allow_html=True,
-            )
-        idx_cols = st.columns(3)
-        for col, (name, sub, btn_key) in zip(idx_cols, idx_meta):
-            is_sel = st.session_state["selected_index"] == name
-            m_info = bench_stats["methods"].get(name, {}) if bench_stats else {}
-            t_str = f"{m_info['time_ms']:.2f} ms" if m_info.get("time_ms") is not None else "—"
-            r_str = f"{m_info['recall']:.2f}" if m_info.get("recall") is not None else "—"
-            mem_str = f"{m_info['memory_kb']:.0f} KB" if m_info.get("memory_kb") is not None else "—"
-            card_cls = "idx-card idx-card-active" if is_sel else "idx-card"
-            pill_html = '<span class="ar-pill ar-pill-mint">Selected</span>' if is_sel else ""
-            with col:
-                st.markdown(
-                    f'<div class="{card_cls}">'
-                    f'<div class="idx-name"><span>{name}</span>{pill_html}</div>'
-                    f'<div class="idx-sub">{sub}</div>'
-                    f'<div class="idx-stats">'
-                    f'<div><div class="idx-stat-k">Time</div><div class="idx-stat-v">{t_str}</div></div>'
-                    f'<div><div class="idx-stat-k">Recall@5</div><div class="idx-stat-v">{r_str}</div></div>'
-                    f'<div><div class="idx-stat-k">Memory</div><div class="idx-stat-v">{mem_str}</div></div>'
-                    f'</div>'
-                    f'</div>',
-                    unsafe_allow_html=True,
-                )
-                st.button(
-                    f"Using {name}" if is_sel else f"Use {name}",
-                    key=btn_key,
-                    type="primary" if is_sel else "secondary",
-                    on_click=select_index,
-                    args=(name,),
-                    width="stretch",
-                )
-
-        # Top-K matches with score bars + Answer + Assembled prompt
-        if last is not None:
-            st.write("")
-            rows_html = []
+            # 3) Top-K matches slim table card (SS1)
+            match_rows = []
             if not last["retrieved"]:
-                rows_html.append(
-                    f'<div class="empty-box">No matches returned by {html.escape(last["index"])}.</div>'
+                match_rows.append(
+                    f'<div class="note-muted">No matches returned by {html.escape(last["index"])}.</div>'
                 )
             else:
-                for rank, rm in enumerate(last["retrieved"], start=1):
+                for rm in last["retrieved"]:
                     score_pct = rm["score"] * 100.0
-                    rows_html.append(
-                        f'<div class="match-row">'
-                        f'<div class="match-top">'
-                        f'<div>'
-                        f'<span class="ar-pill ar-pill-mint">#{rank}</span> '
-                        f'<span class="ar-pill ar-pill-muted">ID {rm["id"]}</span> '
-                        f'<span class="ar-pill ar-pill-amber">Imp {rm["importance"]}</span>'
-                        f'</div>'
-                        f'<div class="match-score-wrap">'
-                        f'<div class="score-track"><div class="score-fill" style="width:{score_pct:.1f}%;"></div></div>'
-                        f'<span class="score-num">{rm["score"]:.2f}</span>'
-                        f'</div>'
-                        f'</div>'
-                        f'<div class="match-text">{html.escape(rm["text"])}</div>'
+                    short_txt = html.escape(rm["text"].replace("\n", " "))
+                    tip = html.escape(f"ID {rm['id']} · Imp {rm['importance']} · {rm['text'][:240]}", quote=True)
+                    match_rows.append(
+                        f'<div class="m-row" title="{tip}">'
+                        f'<span class="m-id">ID {rm["id"]}</span>'
+                        f'<span class="m-text">{short_txt}</span>'
+                        f'<div class="m-track"><div class="m-fill" style="width:{score_pct:.1f}%;"></div></div>'
+                        f'<span class="m-score">{rm["score"]:.2f}</span>'
                         f'</div>'
                     )
             st.markdown(
                 f'<div class="ar-card">'
                 f'<div class="ar-card-head">'
-                f'<div class="ar-card-title">Top-{len(last["retrieved"])} matches</div>'
-                f'<span class="ar-pill ar-pill-muted">Cosine score (1 − dist/2)</span>'
+                f'<div class="ar-card-title">Top {len(last["retrieved"])} matches</div>'
+                f'<span class="ar-pill ar-pill-muted">Cosine score</span>'
                 f'</div>'
-                f'{"".join(rows_html)}'
-                f'</div>',
-                unsafe_allow_html=True,
-            )
-
-            # Answer card
-            if last["mode_label"] == "live":
-                ans_cls, ans_pill = "ar-answer", '<span class="ar-pill ar-pill-mint">Online · Gemini</span>'
-                ans_body = html.escape(last["answer"]).replace("\n", "<br>")
-            elif last["mode_label"] == "error":
-                ans_cls, ans_pill = "ar-answer ar-answer-err", '<span class="ar-pill ar-pill-red">API error</span>'
-                ans_body = html.escape(last["error"] or "Unknown error")
-            else:
-                ans_cls, ans_pill = "ar-answer ar-answer-amber", '<span class="ar-pill ar-pill-amber">Offline preview</span>'
-                ans_body = html.escape(last["answer"]).replace("\n", "<br>")
-
-            write_pill = ""
-            if last["stored_id"] is not None:
-                write_pill = f'<span class="ar-pill ar-pill-mint">Saved #{last["stored_id"]}</span> '
-                if last["evicted_id"] is not None:
-                    write_pill += f'<span class="ar-pill ar-pill-red">AVL evicted #{last["evicted_id"]}</span>'
-            elif last.get("save_note"):
-                write_pill = f'<span class="ar-pill ar-pill-muted">{html.escape(last["save_note"])}</span>'
-
-            st.markdown(
-                f'<div class="ar-card">'
-                f'<div class="ar-card-head">'
-                f'<div class="ar-card-title">Answer</div>'
-                f'{ans_pill}'
-                f'</div>'
-                f'<div class="{ans_cls}">{ans_body}</div>'
-                f'<div style="margin-top:6px;">{write_pill}</div>'
+                f'{"".join(match_rows)}'
                 f'</div>',
                 unsafe_allow_html=True,
             )
@@ -661,70 +596,58 @@ if active_tab == "ask":
             with st.expander("Assembled prompt"):
                 st.code(last["stats"]["prompt"], language="text")
 
-    # Right rail: Memory map, Circular queue, AVL evictions
+    # Right rail: Memory map, Circular queue amber ID chips, AVL evictions (SS1)
     with right_col:
         render_memory_map(mgr, st.session_state.get("last_retrieved_ids", []))
 
         recent_list = mgr.get_recent_memories()
-        q_items_html = []
         if not recent_list:
-            q_items_html.append('<div class="note-muted">Circular queue is empty.</div>')
+            chips_html = '<div class="note-muted">Queue is empty.</div>'
         else:
-            for mem in reversed(recent_list[:5]):
-                preview = html.escape(mem["text"][:68]) + ("…" if len(mem["text"]) > 68 else "")
-                q_items_html.append(
-                    f'<div class="mini-item">'
-                    f'<div class="mini-top"><span class="mini-id">#{mem["id"]}</span>'
-                    f'<span class="ar-pill ar-pill-amber">Imp {mem["importance"]}</span></div>'
-                    f'<div>{preview}</div>'
-                    f'</div>'
-                )
+            chips = []
+            for mem in recent_list:
+                tip = html.escape(f"ID #{mem['id']} · Imp {mem['importance']}: {mem['text'][:90]}", quote=True)
+                chips.append(f'<span class="cq-chip" title="{tip}">{mem["id"]}</span>')
+            chips_html = f'<div class="cq-chips">{"".join(chips)}</div>'
+
         st.markdown(
             f'<div class="ar-card">'
             f'<div class="ar-card-head">'
             f'<div class="ar-card-title">Circular queue</div>'
-            f'<span class="ar-pill ar-pill-muted">{mgr.recent_queue.size()} / {mgr.recent_queue.capacity}</span>'
+            f'<span class="ar-pill ar-pill-muted">{mgr.recent_queue.size()} of {mgr.recent_queue.capacity}</span>'
             f'</div>'
-            f'{"".join(q_items_html)}'
+            f'{chips_html}'
             f'</div>',
             unsafe_allow_html=True,
         )
 
-        ev_items_html = []
         if not mgr.evicted_log:
-            ev_items_html.append('<div class="note-muted">No evictions yet. Red cell in the memory map is evicted first when full.</div>')
+            ev_html = '<div class="note-muted">No evictions yet.</div>'
         else:
+            ev_lines = []
             for ev in reversed(mgr.evicted_log[-5:]):
-                preview = html.escape(ev["text"][:68]) + ("…" if len(ev["text"]) > 68 else "")
-                ev_items_html.append(
-                    f'<div class="mini-item">'
-                    f'<div class="mini-top"><span class="ar-pill ar-pill-red">Evicted #{ev["id"]}</span>'
-                    f'<span class="ar-pill ar-pill-muted">Imp {ev["importance"]}</span></div>'
-                    f'<div>{preview}</div>'
+                label = html.escape(short_label_from_text(ev["text"], max_len=36))
+                ev_lines.append(
+                    f'<div class="note-muted" style="padding:3px 0;border-top:1px solid #E8EFEC;">'
+                    f'<b>#{ev["id"]}</b>, importance {ev["importance"]}: {label}'
                     f'</div>'
                 )
+            ev_html = "".join(ev_lines)
+
         st.markdown(
             f'<div class="ar-card">'
             f'<div class="ar-card-head">'
             f'<div class="ar-card-title">AVL evictions</div>'
-            f'<span class="ar-pill ar-pill-red">{len(mgr.evicted_log)} total</span>'
+            f'<span class="ar-pill ar-pill-muted">{len(mgr.evicted_log)} total</span>'
             f'</div>'
-            f'{"".join(ev_items_html)}'
+            f'{ev_html}'
             f'</div>',
             unsafe_allow_html=True,
         )
 
-# ═════════════════════════ TAB 2: COMPARE INDEXES ═════════════════════════
+# ═════════════════════════ TAB 2: COMPARE INDEXES (SS3) ═════════════════════════
 elif active_tab == "compare":
     with st.container(border=True):
-        st.markdown(
-            '<div class="ar-card-head">'
-            '<div><div class="ar-card-title">Compare indexes side by side</div>'
-            '<div class="ar-card-sub">Run the exact same query on Brute Force, KD-Tree, and LSH.</div></div>'
-            '<span class="ar-pill ar-pill-mint">Pure DSA</span>'
-            '</div>',
-            unsafe_allow_html=True,
-        )
         cmp_mode = st.radio(
             "Question source",
             ["Most asked FAQ", "Custom question"],
@@ -732,115 +655,115 @@ elif active_tab == "compare":
             key="cmp_q_mode",
             label_visibility="collapsed",
         )
-        if cmp_mode == "Most asked FAQ":
-            query_text = st.selectbox(
-                "Official UET Lahore FAQ",
-                [q["question"] for q in queries],
-                key="cmp_faq_select",
-            )
-        else:
-            query_text = st.text_input(
-                "Custom UET Lahore question",
-                value="What are the hostel facilities at UET Lahore?",
-                key="cmp_custom_input",
-            )
+        ci_col, cb_col = st.columns([4.4, 1.35], gap="small")
+        with ci_col:
+            if cmp_mode == "Most asked FAQ":
+                query_text = st.selectbox(
+                    "Official UET Lahore FAQ",
+                    [q["question"] for q in queries],
+                    key="cmp_faq_select",
+                    label_visibility="collapsed",
+                )
+            else:
+                query_text = st.text_input(
+                    "Custom UET Lahore question",
+                    value="What are the hostel facilities at UET Lahore?",
+                    key="cmp_custom_input",
+                    label_visibility="collapsed",
+                )
+        with cb_col:
+            run_cmp = st.button("Search all 3 indexes", type="primary", width="stretch")
 
-        if st.button("Search all 3 indexes", type="primary"):
+        if run_cmp and query_text.strip():
             q_vec = encode_text(query_text, encoder, dim)
             st.session_state["compare_out"] = mgr.query_all(q_vec, k=top_k, query_text=query_text)
             st.session_state["compare_q"] = query_text
             st.session_state["last_retrieved_ids"] = [m[1] for m in st.session_state["compare_out"]["brute_force"]]
             st.rerun()
 
+    bench_stats = get_index_bench_stats(bench, active_dim)
+    if bench_stats:
+        st.markdown(
+            f'<div class="note-muted" style="margin:8px 2px 10px 2px;">'
+            f'Times, recall and memory from <code>results.json</code>, D={bench_stats["d_used"]}, N={bench_stats["n_used"]}.'
+            f'</div>',
+            unsafe_allow_html=True,
+        )
+
     out = st.session_state.get("compare_out")
     if out is None:
+        # Automatically show a clean empty prompt card
         st.markdown(
             '<div class="ar-card"><div class="empty-box">'
             '<div class="empty-title">No comparison run yet</div>'
-            '<div>Choose a UET Lahore question and compare Brute Force, KD-Tree, and LSH side by side.</div>'
+            '<div>Click <b>Search all 3 indexes</b> to compare Brute force, KD-Tree, and LSH side by side.</div>'
             '</div></div>',
             unsafe_allow_html=True,
         )
     else:
-        c1, c2, c3 = st.columns(3)
+        c1, c2, c3 = st.columns(3, gap="medium")
         specs = [
-            ("Brute Force", "Quickselect + Merge Sort", out["brute_force"], out["timings_ms"]["brute_force"], 1.0, c1),
-            ("KD-Tree", "Exact backtracking", out["kd_tree"], out["timings_ms"]["kd_tree"], out["recall"]["kd_tree"], c2),
-            ("LSH", "LinkedList hash buckets", out["lsh"], out["timings_ms"]["lsh"], out["recall"]["lsh"], c3),
+            ("Brute Force", "Brute force", out["brute_force"], out["timings_ms"]["brute_force"], 1.0, c1),
+            ("KD-Tree", "KD-Tree", out["kd_tree"], out["timings_ms"]["kd_tree"], out["recall"]["kd_tree"], c2),
+            ("LSH", "LSH", out["lsh"], out["timings_ms"]["lsh"], out["recall"]["lsh"], c3),
         ]
-        for name, sub, items, ms, rec, col in specs:
+        for key_name, display_name, items, live_ms, live_rec, col in specs:
+            b_info = bench_stats["methods"].get(key_name, {}) if bench_stats else {}
+            ms_show = f'{b_info["time_ms"]:.2f}' if b_info.get("time_ms") is not None else f'{live_ms:.2f}'
+            rec_show = f'{b_info["recall"]:.2f}' if b_info.get("recall") is not None else f'{live_rec:.2f}'
+            kb_show = f'{b_info["memory_kb"]:.0f}' if b_info.get("memory_kb") is not None else "—"
+
+            rows = []
+            if not items:
+                rows.append('<div class="note-muted">No matches returned.</div>')
+            for dist, mem_id in items:
+                mem = mgr.memories.get(mem_id)
+                if mem is None:
+                    continue
+                score = distance_to_score(dist)
+                tip = html.escape(f"ID {mem_id} · Imp {mem['importance']} · {mem['text'][:200]}", quote=True)
+                rows.append(
+                    f'<div class="cmp-m-row" title="{tip}">'
+                    f'<span class="cmp-m-id">ID {mem_id}</span>'
+                    f'<span class="cmp-m-sc">score {score:.2f}</span>'
+                    f'<div class="m-track"><div class="m-fill" style="width:{score * 100:.1f}%;"></div></div>'
+                    f'</div>'
+                )
             with col:
-                rows = []
-                if not items:
-                    empty_msg = "No candidate matches in LSH buckets." if name == "LSH" else f"No matches from {name}."
-                    rows.append(f'<div class="note-muted">{empty_msg}</div>')
-                for rank, (dist, mem_id) in enumerate(items, start=1):
-                    mem = mgr.memories.get(mem_id)
-                    if mem is None:
-                        continue
-                    score = distance_to_score(dist)
-                    snippet = html.escape(mem["text"][:150]) + ("…" if len(mem["text"]) > 150 else "")
-                    rows.append(
-                        f'<div class="match-row">'
-                        f'<div class="match-top">'
-                        f'<div><span class="ar-pill ar-pill-mint">#{rank}</span> '
-                        f'<span class="ar-pill ar-pill-muted">ID {mem_id}</span> '
-                        f'<span class="ar-pill ar-pill-amber">Imp {mem["importance"]}</span></div>'
-                        f'<span class="score-num">{score:.2f}</span>'
-                        f'</div>'
-                        f'<div class="match-text">{snippet}</div>'
-                        f'</div>'
-                    )
                 st.markdown(
                     f'<div class="ar-card">'
-                    f'<div class="ar-card-head">'
-                    f'<div><div class="ar-card-title">{name}</div><div class="ar-card-sub">{sub}</div></div>'
-                    f'<div style="text-align:right;">'
-                    f'<div style="font-size:14px;font-weight:800;color:#10231F;">{ms:.3f} ms</div>'
-                    f'<div style="font-size:11px;font-weight:700;color:#0B7A6A;">Recall {rec:.2f}</div>'
-                    f'</div>'
+                    f'<div class="ar-card-title" style="margin-bottom:8px;">{display_name}</div>'
+                    f'<div class="cmp-metrics">'
+                    f'<div><div class="cmp-mv">{ms_show}</div><div class="cmp-mk">ms (live {live_ms:.2f})</div></div>'
+                    f'<div><div class="cmp-mv">{rec_show}</div><div class="cmp-mk">recall@5</div></div>'
+                    f'<div><div class="cmp-mv">{kb_show}</div><div class="cmp-mk">KB</div></div>'
                     f'</div>'
                     f'{"".join(rows)}'
                     f'</div>',
                     unsafe_allow_html=True,
                 )
 
-# ═════════════════════════ TAB 3: MEMORY INTERNALS ═════════════════════════
+# ═════════════════════════ TAB 3: MEMORY INTERNALS (SS4) ═════════════════════════
 elif active_tab == "memory":
-    st.markdown(
-        f'<div class="kpi-strip">'
-        f'<div class="kpi-box"><div class="kpi-k">Stored records</div><div class="kpi-v">{len(mgr.memories)} / {mgr.max_memories}</div><div class="kpi-d">AVL size: {mgr.avl.size()}</div></div>'
-        f'<div class="kpi-box"><div class="kpi-k">Circular queue</div><div class="kpi-v">{mgr.recent_queue.size()} / {mgr.recent_queue.capacity}</div><div class="kpi-d">FIFO recent buffer</div></div>'
-        f'<div class="kpi-box"><div class="kpi-k">Evicted (AVL)</div><div class="kpi-v">{len(mgr.evicted_log)}</div><div class="kpi-d">O(log n) min removal</div></div>'
-        f'<div class="kpi-box"><div class="kpi-k">Stored payload</div><div class="kpi-v">~{mgr.get_total_stored_chars() // 4:,}</div><div class="kpi-d">Estimated tokens</div></div>'
-        f'</div>',
-        unsafe_allow_html=True,
-    )
-
-    m1, m2 = st.columns([1.05, 1])
-    with m1:
+    # Exact 2x2 balanced grid matching SS4
+    r1_l, r1_r = st.columns(2, gap="medium")
+    with r1_l:
         with st.container(border=True):
             st.markdown(
                 '<div class="ar-card-head">'
-                '<div><div class="ar-card-title">Insert new memory</div>'
-                '<div class="ar-card-sub">Added to AVL tree, Circular queue, and all 3 search indexes.</div></div>'
-                '<span class="ar-pill ar-pill-mint">AVL-bounded</span>'
+                '<div class="ar-card-title">Insert new memory</div>'
+                '<span class="ar-pill ar-pill-muted">AVL bounded</span>'
                 '</div>',
                 unsafe_allow_html=True,
             )
             new_text = st.text_area(
                 "Memory text",
                 value="UET Lahore CS Department offers BS, MS, and PhD programs with a 75% attendance requirement.",
-                height=110,
+                height=115,
                 label_visibility="collapsed",
             )
-            sl_col, bt_col = st.columns([2.2, 1.1])
-            with sl_col:
-                new_imp = st.slider("Importance (1 = low, 10 = critical)", 1, 10, 8, key="mem_insert_imp")
-            with bt_col:
-                st.write("")
-                add_btn = st.button("Add memory", type="primary", width="stretch")
-
+            new_imp = st.slider("Importance", 1, 10, 8, key="mem_insert_imp")
+            add_btn = st.button("Add memory", type="primary")
             if add_btn and new_text.strip():
                 vec = encode_text(new_text, encoder, dim)
                 new_id, evicted_id = mgr.add_memory(new_text.strip(), vec, importance=new_imp)
@@ -850,7 +773,7 @@ elif active_tab == "memory":
                     st.session_state["flash_msg"] = ("ok", f"Added memory #{new_id}")
                 st.rerun()
 
-    with m2:
+    with r1_r:
         grouped = mgr.group_by_importance()
         counts = {lvl: 0 for lvl in range(1, 11)}
         for mem in grouped:
@@ -860,57 +783,75 @@ elif active_tab == "memory":
         max_c = max(counts.values()) if counts else 1
         hist_html = "".join(
             f'<div class="hist-row">'
-            f'<span>Imp {lvl}</span>'
+            f'<span class="hist-lbl">Importance {lvl}</span>'
             f'<div class="hist-track"><div class="hist-fill" style="width:{(counts[lvl] / max(1, max_c)) * 100:.1f}%;"></div></div>'
-            f'<span style="text-align:right;color:#10231F;">{counts[lvl]}</span>'
+            f'<span class="hist-cnt">{counts[lvl]}</span>'
             f'</div>'
             for lvl in range(1, 11)
         )
         st.markdown(
             f'<div class="ar-card">'
             f'<div class="ar-card-head">'
-            f'<div><div class="ar-card-title">Importance distribution</div>'
-            f'<div class="ar-card-sub">Grouped in O(n + 10) time.</div></div>'
-            f'<span class="ar-pill ar-pill-mint">Counting sort</span>'
+            f'<div class="ar-card-title">Importance distribution</div>'
+            f'<span class="ar-pill ar-pill-muted">Counting sort</span>'
             f'</div>'
             f'{hist_html}'
             f'</div>',
             unsafe_allow_html=True,
         )
 
-    b1, b2 = st.columns([1.3, 1])
-    with b1:
+    r2_l, r2_r = st.columns(2, gap="medium")
+    with r2_l:
         recent_list = mgr.get_recent_memories()
         if not recent_list:
-            q_html = '<div class="note-muted">Circular queue is empty.</div>'
+            buf_rows = '<div class="note-muted">Queue is empty.</div>'
         else:
-            cards = "".join(
-                f'<div class="mini-item">'
-                f'<div class="mini-top"><span class="mini-id">#{mem["id"]}</span>'
-                f'<span class="ar-pill ar-pill-amber">Imp {mem["importance"]}</span></div>'
-                f'<div>{html.escape(mem["text"][:88])}{"…" if len(mem["text"]) > 88 else ""}</div>'
+            buf_rows = "".join(
+                f'<div class="list-row" title="{html.escape(mem["text"][:200], quote=True)}">'
+                f'<span class="list-id">#{mem["id"]}</span>'
+                f'<span class="list-txt">{html.escape(short_label_from_text(mem["text"], max_len=52))}</span>'
+                f'<span class="list-imp">Imp {mem["importance"]}</span>'
                 f'</div>'
                 for mem in reversed(recent_list)
             )
-            q_html = f'<div class="q-grid">{cards}</div>'
         st.markdown(
             f'<div class="ar-card">'
             f'<div class="ar-card-head">'
-            f'<div><div class="ar-card-title">Circular queue buffer</div>'
-            f'<div class="ar-card-sub">Most recent records (FIFO order).</div></div>'
-            f'<span class="ar-pill ar-pill-muted">{mgr.recent_queue.size()} / {mgr.recent_queue.capacity}</span>'
+            f'<div class="ar-card-title">Recent buffer</div>'
+            f'<span class="ar-pill ar-pill-muted">Circular queue, {mgr.recent_queue.size()} of {mgr.recent_queue.capacity}</span>'
             f'</div>'
-            f'{q_html}'
+            f'{buf_rows}'
             f'</div>',
             unsafe_allow_html=True,
         )
-    with b2:
-        render_memory_map(mgr, st.session_state.get("last_retrieved_ids", []))
+
+    with r2_r:
+        if not mgr.evicted_log:
+            ev_rows = '<div class="note-muted" style="padding:8px 0;">No evictions yet. Insert when at capacity to watch AVL eviction.</div>'
+        else:
+            ev_rows = "".join(
+                f'<div class="list-row" title="{html.escape(ev["text"][:200], quote=True)}">'
+                f'<span class="list-id">#{ev["id"]}</span>'
+                f'<span class="list-txt">{html.escape(short_label_from_text(ev["text"], max_len=52))}</span>'
+                f'<span class="list-imp">Imp {ev["importance"]}</span>'
+                f'</div>'
+                for ev in reversed(mgr.evicted_log[-8:])
+            )
+        st.markdown(
+            f'<div class="ar-card">'
+            f'<div class="ar-card-head">'
+            f'<div class="ar-card-title">AVL eviction log</div>'
+            f'<span class="ar-pill ar-pill-muted">{len(mgr.evicted_log)} total</span>'
+            f'</div>'
+            f'{ev_rows}'
+            f'</div>',
+            unsafe_allow_html=True,
+        )
 
 # ═════════════════════════ TAB 4: HISTORY AND UNDO ═════════════════════════
 elif active_tab == "history":
     with st.container(border=True):
-        h1, h2 = st.columns([3.7, 1.3])
+        h1, h2 = st.columns([3.8, 1.2])
         with h1:
             st.markdown(
                 f'<div class="ar-card-title" style="font-size:15px;">Reasoning timeline and undo</div>'
@@ -942,7 +883,7 @@ elif active_tab == "history":
     timeline = mgr.history.get_timeline()
     if not timeline:
         st.markdown(
-            '<div class="ar-card"><div class="empty-box">'
+            '<div class="ar-card" style="margin-top:10px;"><div class="empty-box">'
             '<div class="empty-title">No steps recorded yet</div>'
             '<div>Run a search or insert a memory to populate the linked list timeline and undo stack.</div>'
             '</div></div>',
@@ -958,52 +899,69 @@ elif active_tab == "history":
             for step in reversed(timeline)
         )
         st.markdown(
-            f'<div class="ar-card">'
+            f'<div class="ar-card" style="margin-top:10px;">'
             f'<div class="ar-card-head"><div class="ar-card-title">Recorded actions</div>'
             f'<span class="ar-pill ar-pill-muted">Newest first</span></div>'
             f'{rows}</div>',
             unsafe_allow_html=True,
         )
 
-# ═════════════════════════ TAB 5: BENCHMARKS ═════════════════════════
+# ═════════════════════════ TAB 5: BENCHMARKS (SS5 — compact grid, existing plots untouched) ═════════════════════════
 elif active_tab == "benchmarks":
     plots_dir = os.path.join(ROOT_DIR, "benchmark", "plots")
     if not bench:
         st.warning("Run `benchmark/run_benchmarks.py` first to generate results and plots.")
     else:
-        cfg = bench.get("config", {})
-        sc_n = bench.get("scaling_n", {})
-        max_n = sc_n.get("n_values", [0])[-1] if sc_n.get("n_values") else 0
-        bf_t = sc_n.get("time_ms", {}).get("Brute Force", [0])[-1]
-        kd_t = sc_n.get("time_ms", {}).get("KD-Tree", [0])[-1]
-        lsh_t = sc_n.get("time_ms", {}).get("LSH", [0])[-1]
-        lsh_r = sc_n.get("recall", {}).get("LSH", [0])[-1]
-        bf_m = sc_n.get("memory_kb", {}).get("Brute Force", [0])[-1]
-        speedup = (bf_t / lsh_t) if lsh_t else 0.0
-
         st.markdown(
-            f'<div class="kpi-strip">'
-            f'<div class="kpi-box"><div class="kpi-k">Dataset</div><div class="kpi-v">{cfg.get("total_records", max_n)}</div><div class="kpi-d">Official UET records</div></div>'
-            f'<div class="kpi-box"><div class="kpi-k">Brute force (N={max_n})</div><div class="kpi-v">{bf_t:.2f} ms</div><div class="kpi-d">1.00 recall · {bf_m:.1f} KB</div></div>'
-            f'<div class="kpi-box"><div class="kpi-k">KD-Tree (N={max_n})</div><div class="kpi-v">{kd_t:.2f} ms</div><div class="kpi-d">1.00 exact recall</div></div>'
-            f'<div class="kpi-box"><div class="kpi-k">LSH (N={max_n})</div><div class="kpi-v">{lsh_t:.2f} ms</div><div class="kpi-d">{speedup:.1f}× faster · {lsh_r:.2f} recall</div></div>'
-            f'</div>',
+            '<div class="bench-legend">'
+            '<span class="bl-item"><span class="bl-sw" style="background:#2563EB;"></span>Brute Force</span>'
+            '<span class="bl-item"><span class="bl-sw" style="background:#16A34A;"></span>KD-Tree</span>'
+            '<span class="bl-item"><span class="bl-sw" style="background:#EA580C;"></span>LSH</span>'
+            '</div>',
             unsafe_allow_html=True,
         )
 
-        p1, p2 = st.columns(2)
-        with p1:
+        # Compact 3x2 grid using the exact existing benchmark PNGs unchanged
+        row1 = st.columns(3, gap="small")
+        with row1[0]:
             with st.container(border=True):
                 st.image(os.path.join(plots_dir, "time_vs_n.png"), width="stretch")
-            with st.container(border=True):
-                st.image(os.path.join(plots_dir, "memory_vs_n.png"), width="stretch")
-            with st.container(border=True):
-                st.image(os.path.join(plots_dir, "time_vs_dim.png"), width="stretch")
-        with p2:
+        with row1[1]:
             with st.container(border=True):
                 st.image(os.path.join(plots_dir, "recall_vs_n.png"), width="stretch")
+        with row1[2]:
+            with st.container(border=True):
+                st.image(os.path.join(plots_dir, "memory_vs_n.png"), width="stretch")
+
+        sc_dim = bench.get("scaling_dim", {})
+        dims = sc_dim.get("dim_values", [])
+        last_d = dims[-1] if dims else 0
+        lsh_rec_last = sc_dim.get("recall", {}).get("LSH", [0])[-1] if dims else 0
+        bf_t_last = sc_dim.get("time_ms", {}).get("Brute Force", [0])[-1] if dims else 0
+        kd_t_last = sc_dim.get("time_ms", {}).get("KD-Tree", [0])[-1] if dims else 0
+        lsh_t_last = sc_dim.get("time_ms", {}).get("LSH", [0])[-1] if dims else 0
+
+        row2 = st.columns(3, gap="small")
+        with row2[0]:
             with st.container(border=True):
                 st.image(os.path.join(plots_dir, "recall_vs_dim.png"), width="stretch")
+        with row2[1]:
+            with st.container(border=True):
+                st.image(os.path.join(plots_dir, "time_vs_dim.png"), width="stretch")
+        with row2[2]:
+            st.markdown(
+                f'<div class="ar-card" style="height:100%;">'
+                f'<div class="ar-card-title" style="margin-bottom:8px;">What this shows</div>'
+                f'<div style="font-size:12.5px;color:#5C716B;line-height:1.55;">'
+                f'At <b style="color:#10231F;">{last_d}D</b> (N={bench.get("config", {}).get("n_dim_test", 0)}), '
+                f'<b style="color:#10231F;">LSH</b> is fastest ({lsh_t_last:.2f} ms) but Recall@5 drops to '
+                f'<b style="color:#10231F;">{lsh_rec_last:.2f}</b>. '
+                f'<b style="color:#10231F;">KD-Tree</b> stays exact (1.00) but takes {kd_t_last:.2f} ms vs. '
+                f'Brute Force at {bf_t_last:.2f} ms.'
+                f'</div>'
+                f'</div>',
+                unsafe_allow_html=True,
+            )
 
         with st.expander("View raw benchmark data (benchmark/results.json)"):
             st.json(bench)
