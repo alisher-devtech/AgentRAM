@@ -574,8 +574,22 @@ with st.sidebar:
     )
 
     st.markdown('<div class="sidebar-label">Engine Settings</div>', unsafe_allow_html=True)
-    dim = st.selectbox("Vector Dimensions", [8, 32, 64, 128, 384], index=4)
-    max_memories = st.slider("Capacity (AVL Bound)", 50, 2000, 300, step=50)
+    actual_max_dim = int(embeddings["mem_384"].shape[1])
+    total_dataset_len = len(metadata)
+    dim = st.selectbox(
+        "Vector Dimensions",
+        [8, 32, 64, 128, 384],
+        index=4,
+        format_func=lambda d: f"{min(d, actual_max_dim)}D (max)" if d == 384 else f"{min(d, actual_max_dim)}D",
+    )
+    max_memories = st.slider(
+        "Capacity (AVL Bound)",
+        min_value=20,
+        max_value=total_dataset_len,
+        value=total_dataset_len,
+        step=10,
+        help=f"Bounded by available official UET Lahore records ({total_dataset_len}).",
+    )
     recent_cap = st.slider("Circular Queue Size", 3, 25, 8)
     top_k = st.slider("Top-K Retrieved", 1, 10, 4)
     reset_btn = st.button("Reset Memory Store", width="stretch")
@@ -646,7 +660,7 @@ st.markdown(
 <p class="hero-sub">External vector memory engine that effectively expands AI context windows using custom DSA.</p>
 </div>
 <div class="hero-chips">
-<span class="hero-chip">{dim}D Vectors</span>
+<span class="hero-chip">{min(dim, actual_max_dim)}D Vectors</span>
 <span class="hero-chip">Top-{top_k} Retrieval</span>
 <span class="hero-chip">{html.escape(active_mode_chip)}</span>
 </div>
@@ -717,37 +731,26 @@ with tab_chat:
 
     q_mode = st.radio(
         "Question Source",
-        ["✍️ Custom Question", "📚 Sample Question"],
+        ["🔥 Most Asked Questions", "✍️ Custom Question"],
         horizontal=True,
         key="chat_q_mode",
     )
 
-    loaded_sample_qs = []
-    seen_sq = set()
-    sample_limit = min(len(metadata), max_memories)
-    step_sq = max(1, sample_limit // 20)
-    for i in range(0, sample_limit, step_sq):
-        q_str = metadata[i]["question"]
-        if q_str not in seen_sq:
-            seen_sq.add(q_str)
-            loaded_sample_qs.append(q_str)
-        if len(loaded_sample_qs) >= 20:
-            break
-
-    if q_mode == "✍️ Custom Question":
+    most_asked_qs = [q["question"] for q in queries]
+    if q_mode == "🔥 Most Asked Questions":
+        chat_question = st.selectbox(
+            "Choose a most asked UET Lahore question (official FAQs)",
+            most_asked_qs,
+            key="chat_sample_select",
+        )
+        source_badge = '<span class="pill pill-emerald">Using: Official UET FAQ</span>'
+    else:
         chat_question = st.text_input(
-            "Type your custom question",
-            value="Who won Super Bowl 50?",
+            "Type your custom UET Lahore question",
+            value="What are the hostel facilities at UET Lahore?",
             key="chat_custom_input",
         )
         source_badge = '<span class="pill pill-indigo">Using: Custom Question</span>'
-    else:
-        chat_question = st.selectbox(
-            "Choose a sample question (from loaded memories)",
-            loaded_sample_qs,
-            key="chat_sample_select",
-        )
-        source_badge = '<span class="pill pill-emerald">Using: Sample Question (SQuAD)</span>'
 
     st.markdown(
         f'<div style="margin:-4px 0 8px 0;">{source_badge}'
@@ -974,37 +977,26 @@ with tab_chat:
 with tab_cmp:
     cmp_mode = st.radio(
         "Question Source",
-        ["✍️ Custom Question", "📚 Sample Question"],
+        ["🔥 Most Asked Questions", "✍️ Custom Question"],
         horizontal=True,
         key="cmp_q_mode",
     )
 
-    cmp_sample_qs = []
-    seen_cq = set()
-    cmp_limit = min(len(metadata), max_memories)
-    step_cq = max(1, cmp_limit // 25)
-    for i in range(0, cmp_limit, step_cq):
-        q_str = metadata[i]["question"]
-        if q_str not in seen_cq:
-            seen_cq.add(q_str)
-            cmp_sample_qs.append(q_str)
-        if len(cmp_sample_qs) >= 25:
-            break
-
-    if cmp_mode == "✍️ Custom Question":
+    most_asked_cmp_qs = [q["question"] for q in queries]
+    if cmp_mode == "🔥 Most Asked Questions":
+        query_text = st.selectbox(
+            "Choose a most asked UET Lahore question (official FAQs)",
+            most_asked_cmp_qs,
+            key="cmp_sample_select",
+        )
+        cmp_badge = '<span class="pill pill-emerald">Using: Official UET FAQ</span>'
+    else:
         query_text = st.text_input(
-            "Type your custom question",
-            value="Who won Super Bowl 50?",
+            "Type your custom UET Lahore question",
+            value="What are the hostel facilities at UET Lahore?",
             key="cmp_custom_input",
         )
         cmp_badge = '<span class="pill pill-indigo">Using: Custom Question</span>'
-    else:
-        query_text = st.selectbox(
-            "Choose a sample question (from loaded memories)",
-            cmp_sample_qs,
-            key="cmp_sample_select",
-        )
-        cmp_badge = '<span class="pill pill-emerald">Using: Sample Question (SQuAD)</span>'
 
     st.markdown(
         f'<div style="margin:-4px 0 8px 0;">{cmp_badge}'
