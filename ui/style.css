@@ -311,25 +311,6 @@ textarea {
     border-radius: 8px !important;
 }
 
-/* FAQ quick chips */
-div[class*="st-key-faq_chip_"] button {
-    border-radius: 999px !important;
-    padding: 0.24rem 0.65rem !important;
-    font-size: 11px !important;
-    font-weight: 600 !important;
-    background: var(--bg) !important;
-    border: 1px solid var(--border) !important;
-    color: var(--muted) !important;
-    min-height: 0 !important;
-    height: auto !important;
-    line-height: 1.3 !important;
-}
-div[class*="st-key-faq_chip_"] button:hover {
-    background: var(--mint) !important;
-    border-color: var(--teal) !important;
-    color: var(--teal) !important;
-}
-
 /* Card wrappers & headers */
 .ar-card {
     background: var(--card);

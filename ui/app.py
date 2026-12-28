@@ -169,11 +169,6 @@ def render_memory_map(mgr, retrieved_ids):
     st.markdown(map_html, unsafe_allow_html=True)
 
 
-def set_ask_question(text):
-    st.session_state["ask_question_input"] = text
-    st.session_state["ask_q_source"] = "Custom question"
-
-
 def set_active_tab(tab_key):
     st.session_state["active_tab"] = tab_key
 
@@ -391,21 +386,6 @@ with body_right:
                     )
                 with qb_col:
                     ask_btn = st.button("Retrieve and ask", type="primary", width="stretch")
-
-                if queries:
-                    chip_queries = queries[:4]
-                    chip_cols = st.columns(len(chip_queries))
-                    for idx_c, (cc, cq) in enumerate(zip(chip_cols, chip_queries)):
-                        short_lbl = cq["question"][:22].rstrip() + ("…" if len(cq["question"]) > 22 else "")
-                        with cc:
-                            st.button(
-                                short_lbl,
-                                key=f"faq_chip_{idx_c}",
-                                on_click=set_ask_question,
-                                args=(cq["question"],),
-                                help=cq["question"],
-                                width="stretch",
-                            )
 
             # 3 slim pill-style selectable index cards directly below query bar (SS1)
             idx_cols = st.columns(3, gap="small")
