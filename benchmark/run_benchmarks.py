@@ -98,13 +98,18 @@ def run_all():
     os.makedirs(os.path.join("benchmark", "plots"), exist_ok=True)
     data = np.load(os.path.join("data", "embeddings.npz"))
     k = 5
-    num_queries = 40
+    mem_full = data["mem_384"]
+    qry_full = data["qry_384"]
+    total_n = mem_full.shape[0]
+    max_dim = mem_full.shape[1]
+    num_queries = min(33, qry_full.shape[0])
     lsh_tables = 12
-    lsh_bits = 8
+    lsh_bits = 6 if total_n < 1000 else 8
 
     # Warm up NumPy / RNG / index classes so first tracemalloc reading is clean
-    warm_ids = list(range(20))
-    warm_vecs = data["mem_32"][:20]
+    warm_n = min(20, total_n)
+    warm_ids = list(range(warm_n))
+    warm_vecs = data["mem_32"][:warm_n]
     warm_q = data["qry_32"][0]
     for warm_idx in [
         BruteForceIndex(),
@@ -115,7 +120,8 @@ def run_all():
         warm_idx.search(warm_q, k)
     gc.collect()
 
-    n_values = [200, 500, 1000, 2000, 3500, 5000]
+    base_ns = [50, 100, 150, 200, 250, 290] if total_n <= 500 else [200, 500, 1000, 2000, 3500, 5000]
+    n_values = sorted({min(n, total_n) for n in base_ns if n <= total_n} | {total_n})
     mem_32 = data["mem_32"]
     qry_32 = data["qry_32"][:num_queries]
 
@@ -155,8 +161,9 @@ def run_all():
         scaling_n["memory_kb"]["KD-Tree"].append(round(kd_mem, 2))
         scaling_n["memory_kb"]["LSH"].append(round(lsh_mem, 2))
 
-    dim_values = [8, 32, 64, 128, 384]
-    n_dim_test = 1500
+    dim_keys = [8, 32, 64, 128, 384]
+    dim_values = [int(data[f"mem_{dk}"].shape[1]) for dk in dim_keys]
+    n_dim_test = min(1500, total_n)
     ids_dim = list(range(n_dim_test))
 
     scaling_dim = {
@@ -166,10 +173,10 @@ def run_all():
         "memory_kb": {"Brute Force": [], "KD-Tree": [], "LSH": []},
     }
 
-    for dim in dim_values:
-        print(f"Benchmarking D={dim} (N={n_dim_test})...")
-        vecs = data[f"mem_{dim}"][:n_dim_test]
-        qrys = data[f"qry_{dim}"][:num_queries]
+    for dk, actual_dim in zip(dim_keys, dim_values):
+        print(f"Benchmarking D={actual_dim} (N={n_dim_test})...")
+        vecs = data[f"mem_{dk}"][:n_dim_test]
+        qrys = data[f"qry_{dk}"][:num_queries]
 
         bf = BruteForceIndex()
         _, bf_mem = measure_build_and_memory(bf, ids_dim, vecs)
@@ -197,6 +204,8 @@ def run_all():
 
     results = {
         "config": {
+            "dataset": "Official UET Lahore (uet.edu.pk + Wikipedia)",
+            "total_records": total_n,
             "k": k,
             "num_queries": num_queries,
             "lsh_num_tables": lsh_tables,
@@ -212,7 +221,7 @@ def run_all():
     save_line_plot(
         n_values,
         scaling_n["time_ms"],
-        "Query Time vs Number of Memories (32D)",
+        "Query Time vs Number of Memories (UET Lahore, 32D)",
         "Number of Memories (N)",
         "Avg Query Time (ms)",
         os.path.join("benchmark", "plots", "time_vs_n.png"),
@@ -220,7 +229,7 @@ def run_all():
     save_line_plot(
         n_values,
         scaling_n["recall"],
-        "Recall@5 vs Number of Memories (32D)",
+        "Recall@5 vs Number of Memories (UET Lahore, 32D)",
         "Number of Memories (N)",
         "Recall@5",
         os.path.join("benchmark", "plots", "recall_vs_n.png"),
@@ -228,7 +237,7 @@ def run_all():
     save_line_plot(
         n_values,
         scaling_n["memory_kb"],
-        "Index Memory Usage vs Number of Memories (32D)",
+        "Index Memory Usage vs Number of Memories (UET Lahore, 32D)",
         "Number of Memories (N)",
         "Memory (KB)",
         os.path.join("benchmark", "plots", "memory_vs_n.png"),
@@ -236,7 +245,7 @@ def run_all():
     save_line_plot(
         dim_values,
         scaling_dim["time_ms"],
-        "Query Time vs Vector Dimensions (N=1500)",
+        f"Query Time vs Vector Dimensions (UET Lahore, N={n_dim_test})",
         "Dimensions (D)",
         "Avg Query Time (ms)",
         os.path.join("benchmark", "plots", "time_vs_dim.png"),
@@ -244,7 +253,7 @@ def run_all():
     save_line_plot(
         dim_values,
         scaling_dim["recall"],
-        "Recall@5 vs Vector Dimensions (N=1500)",
+        f"Recall@5 vs Vector Dimensions (UET Lahore, N={n_dim_test})",
         "Dimensions (D)",
         "Recall@5",
         os.path.join("benchmark", "plots", "recall_vs_dim.png"),
