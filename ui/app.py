@@ -377,7 +377,7 @@ with body_right:
                 with imp_col:
                     cur_q_imp = st.session_state.get("ask_qa_importance", 7)
                     st.markdown(
-                        f'<div class="sl-head" style="margin:0 0 -10px 0;"><span>Q&amp;A importance</span><b>{cur_q_imp}</b></div>',
+                        f'<div class="sl-head" style="margin:0 0 2px 0;"><span>Q&amp;A importance</span><b>{cur_q_imp}</b></div>',
                         unsafe_allow_html=True,
                     )
                     save_importance = st.slider(

@@ -55,19 +55,25 @@ section[data-testid="stSidebar"] {
     font-size: 12px;
     color: var(--muted);
     font-weight: 600;
-    margin: 6px 0 -8px 0;
+    margin: 8px 0 4px 0;
 }
 .sl-head b {
     color: var(--text);
     font-weight: 800;
     font-variant-numeric: tabular-nums;
 }
-.st-key-left_settings_card div[data-testid="stSlider"] {
-    padding-top: 0 !important;
+.st-key-left_settings_card div[data-testid="stSlider"],
+.st-key-ask_qa_importance div[data-testid="stSlider"],
+div[class*="st-key-ask_qa_importance"] {
+    padding-top: 2px !important;
     padding-bottom: 2px !important;
 }
 .st-key-left_settings_card div[data-testid="stSliderThumbValue"],
-.st-key-left_settings_card div[data-testid="stSliderTickBar"] {
+.st-key-left_settings_card div[data-testid="stSliderTickBar"],
+.st-key-ask_qa_importance div[data-testid="stSliderThumbValue"],
+.st-key-ask_qa_importance div[data-testid="stSliderTickBar"],
+div[class*="st-key-ask_qa_importance"] [data-testid="stSliderThumbValue"],
+div[class*="st-key-ask_qa_importance"] [data-testid="stSliderTickBar"] {
     display: none !important;
 }
 .st-key-left_settings_card div[data-testid="stTextInput"] label p {
